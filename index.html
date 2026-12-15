@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>でじたる採点くんPro Ver 1.0.2</title>
+  <title>でじたる採点くんPro Ver 1.0.3</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
@@ -111,9 +111,12 @@
         <i class="fa-solid fa-pen-ruler text-xs"></i>
       </div>
       <span class="font-bold text-sm tracking-wide text-white">でじたる採点くんPro</span>
-      <span class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-mono">Ver 1.0.2</span>
+      <span class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-mono">Ver 1.0.3</span>
       <span id="autosave-indicator" class="text-[10px] text-emerald-400 flex items-center space-x-1 ml-2">
         <i class="fa-solid fa-cloud-arrow-up"></i><span>クラウド保存済</span>
+      </span>
+      <span id="pro-image-loading" class="hidden text-[10px] text-sky-300 flex items-center space-x-1 ml-2" title="残りの答案画像を裏で読み込んでいます。採点はそのまま続けられます">
+        <i class="fa-solid fa-spinner animate-spin"></i><span>画像読み込み中…</span>
       </span>
 <!-- テスト一覧（ポータル）へ戻るボタン -->
       <button type="button" id="btn-back-to-portal" class="hidden ml-3 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg border border-slate-700 text-xs font-bold transition flex items-center space-x-1.5 shadow" title="作業内容を自動保存してテスト一覧画面へ戻る">
@@ -308,6 +311,15 @@
           <button id="s1-fit-btn" class="px-1.5 py-0.5 hover:bg-slate-600 rounded text-slate-200 text-[10px] font-semibold">全体</button>
         </div>
 
+        <label class="flex items-center space-x-1 text-[11px] text-slate-300" title="新規に読み込む模範・答案画像の画質です。読込済みの画像は変わりません。高画質=従来相当で最も鮮明／標準=容量・転送約4割減で通常採点に十分（おすすめ）／軽量=最速・最小容量だが拡大時に少し粗くなります">
+          <span class="font-bold">画質</span>
+          <select class="pro-quality-select bg-slate-800 text-slate-200 font-bold border border-slate-600 rounded px-1.5 py-1 outline-none cursor-pointer">
+            <option value="high">高画質</option>
+            <option value="standard">標準（おすすめ）</option>
+            <option value="light">軽量</option>
+          </select>
+        </label>
+
         <label class="cursor-pointer bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-slate-600 flex items-center space-x-1 transition" title="裏表の複数ページPDF対応">
           <i class="fa-solid fa-file-arrow-up text-indigo-400"></i>
           <span>模範PDF読込</span>
@@ -349,6 +361,7 @@
             <button onclick="document.getElementById('s1-file-input').click()" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-white font-semibold text-sm transition shadow">
               模範解答ファイルを選択
             </button>
+            <p class="text-[11px] text-slate-400 mt-3">画像の画質は上部の「画質」で選べます（新規読込分のみ。読込済みの画像は変わりません）。</p>
           </div>
         </div>
       </div>
@@ -501,6 +514,14 @@
 
       <!-- 右側アクション -->
       <div class="flex items-center space-x-1.5 shrink-0">
+        <label class="flex items-center space-x-1 text-[11px] text-slate-300" title="新規に読み込む模範・答案画像の画質です。読込済みの画像は変わりません。高画質=従来相当で最も鮮明／標準=容量・転送約4割減で通常採点に十分（おすすめ）／軽量=最速・最小容量だが拡大時に少し粗くなります">
+          <span class="font-bold">画質</span>
+          <select class="pro-quality-select bg-slate-800 text-slate-200 font-bold border border-slate-600 rounded px-1.5 py-1 outline-none cursor-pointer">
+            <option value="high">高画質</option>
+            <option value="standard">標準（おすすめ）</option>
+            <option value="light">軽量</option>
+          </select>
+        </label>
         <label class="cursor-pointer bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold px-2.5 py-1 rounded-lg shadow flex items-center space-x-1 transition" title="裏表連続スキャンPDFを読み込み">
           <i class="fa-solid fa-file-pdf"></i>
           <span>答案PDF読込</span>
@@ -750,6 +771,7 @@
             <button onclick="document.getElementById('s2-students-pdf-input').click()" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-lg transition shadow">
               答案PDFファイルを選択する
             </button>
+            <p class="text-[11px] text-slate-400 mt-3">画像の画質は上部の「画質」で選べます（新規読込分のみ。読込済みの画像は変わりません）。</p>
           </div>
         </div>
         <div id="s2-tiles-grid" class="grid gap-3 grid-size-3 hidden"></div>
@@ -1105,7 +1127,7 @@
     // 引っ越し時は PRO_CONFIG.GAS_URL だけ差し替える
     const PRO_CONFIG = {
       GAS_URL: 'https://script.google.com/macros/s/AKfycbxFY0WvTUPNEj1BRyPOXQs9Rk9HpCU54Gdzmh5S50pi1Go1jX3YaJUCFUYF9kKzaatqmA/exec',
-      APP_VERSION: '1.0.2'
+      APP_VERSION: '1.0.3'
     };
     // テスト一覧は前回分を即表示し、裏で最新化する（体感速度対策）
     let proLastMetaList = (() => {
@@ -1135,6 +1157,37 @@
     const PRO_UPLOAD_BATCH_SIZE = 5; // uploadImages 1リクエストあたりの画像数
     const proImageMemCache = new Map(); // fileId -> dataUrl（同一セッション内の再取得防止）
     const proUploadedByDataUrl = new Map(); // dataUrl -> fileId（保存のたびの再ハッシュ・再確認防止）
+
+    // --- 画像画質プリセット（新規読込分のみ。読込済み画像は変わらない） ---
+    // デフォルトは標準: 既存テストには影響せず、新規読込から容量・転送が約4割減る。
+    // 細かい文字を拡大して見る場合は高画質（従来相当）へ切り替えられる。
+    const PRO_QUALITY_PRESETS = {
+      high:     { key: 'high',     label: '高画質', scale: 2.0, jpeg: 0.82, modelWidth: 2200, modelJpeg: 0.9,
+                  note: '従来相当。最も鮮明だが容量・読み込み時間が大きい' },
+      standard: { key: 'standard', label: '標準',   scale: 1.5, jpeg: 0.78, modelWidth: 1650, modelJpeg: 0.85,
+                  note: 'おすすめ。容量・転送が約4割減で、通常の採点には十分鮮明' },
+      light:    { key: 'light',    label: '軽量',   scale: 1.2, jpeg: 0.72, modelWidth: 1320, modelJpeg: 0.8,
+                  note: '最速・最小容量。拡大表示では細かい文字が少し粗くなる' }
+    };
+    const PRO_DEFAULT_QUALITY = 'standard';
+    function proQualityStorageKey() {
+      const uid = (typeof authState !== 'undefined' && authState.currentUser && authState.currentUser.userId) || '';
+      return 'pro_image_quality' + (uid ? ':' + uid : '');
+    }
+    function proGetImageQuality() {
+      try {
+        const saved = (typeof localStorage !== 'undefined') && localStorage.getItem(proQualityStorageKey());
+        if (saved && PRO_QUALITY_PRESETS[saved]) return PRO_QUALITY_PRESETS[saved];
+      } catch (e) {}
+      return PRO_QUALITY_PRESETS[PRO_DEFAULT_QUALITY];
+    }
+    function proSetImageQuality(key) {
+      if (!PRO_QUALITY_PRESETS[key]) return proGetImageQuality();
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem(proQualityStorageKey(), key);
+      } catch (e) {}
+      return PRO_QUALITY_PRESETS[key];
+    }
 
     // --- サーバーアクセス中オーバーレイ（250ms以上かかる通信でのみ表示・操作ブロック） ---
     let proServerAccessCount = 0;
@@ -1206,22 +1259,22 @@
       if (state === 'waiting') {
         el.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i><span>クラウド保存待ち…</span>';
         el.className = base + 'text-amber-400';
-        el.title = '変更をクラウドへ保存します';
+        el.title = '変更をクラウドへ保存します。作業はこのPCにも退避されるので、万一閉じても次回開いた時に復元を提案します';
       } else if (state === 'saving') {
-        el.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i><span>クラウド保存中…</span>';
+        el.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i><span>クラウド保存中…（閉じないでください）</span>';
         el.className = base + 'text-amber-400';
-        el.title = 'クラウドへ保存中です';
+        el.title = 'クラウドへ保存中です。保存済になるまでタブを閉じないでください（万一閉じても、このPCに退避した作業から次回復元できます）';
       } else if (state === 'saved') {
         const t = proLastSavedAt
           ? proLastSavedAt.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
           : '';
         el.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i><span>クラウド保存済' + (t ? ' ' + t : '') + '</span>';
         el.className = base + 'text-emerald-400';
-        el.title = 'クラウドへ保存済みです' + (t ? '（' + t + '）' : '');
+        el.title = 'クラウドへ保存済みです' + (t ? '（' + t + '）' : '') + '。安心して閉じられます';
       } else if (state === 'error') {
-        el.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i><span>クラウド保存失敗（クリックで再試行）</span>';
+        el.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i><span>クラウド保存失敗・PCに退避済（クリックで再試行）</span>';
         el.className = base + 'text-rose-400 cursor-pointer';
-        el.title = '保存に失敗しました。クリックで再試行します（自動でも再試行します）';
+        el.title = '保存に失敗しました。作業はこのPCに退避済みです。クリックで再試行します（自動でも再試行します）';
       }
     }
 
@@ -1276,6 +1329,18 @@
       });
     }
 
+    function proIdbDelete(key) {
+      return new Promise(async (resolve) => {
+        try {
+          if (!dbInstance) await openDatabase();
+          const tx = dbInstance.transaction('autosave', 'readwrite');
+          tx.objectStore('autosave').delete(key);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (e) { resolve(false); }
+      });
+    }
+
     // dataUrlをアップロードしてfileIdを返す（同一画像は再送しない）
     async function proUploadImage(testId, kind, fileName, dataUrl, opts) {
       if (!dataUrl) return null;
@@ -1316,41 +1381,109 @@
     // 画像をまとめて取得する。1枚ずつだと画像ごとにGASの認証・シート走査・
     // リダイレクト往復が繰り返され、40人×2頁で30秒超になるため。
     // 旧GAS（getImages未対応）では1枚ずつ取得へ自動フォールバックする。
-    async function proPrefetchImages(testId, fileIds) {
-      const unique = Array.from(new Set((fileIds || []).filter(Boolean)));
+    async function proFetchImageBatch(testId, chunk) {
       const missing = [];
-      await proMapLimit(unique, 8, async (fileId) => {
+      await proMapLimit(chunk, 8, async (fileId) => {
         if (proImageMemCache.has(fileId)) return;
         const cached = await proIdbGet('pro_img_' + fileId);
         if (cached && cached.dataUrl) proImageMemCache.set(fileId, cached.dataUrl);
         else missing.push(fileId);
       });
       if (missing.length === 0) return;
-      const chunks = [];
-      for (let i = 0; i < missing.length; i += PRO_IMAGE_BATCH_SIZE) {
-        chunks.push(missing.slice(i, i + PRO_IMAGE_BATCH_SIZE));
+      let images = null;
+      try {
+        const res = await proApi('getImages', { testId, fileIds: missing }, { background: true });
+        if (Array.isArray(res.images)) images = res.images;
+      } catch (err) {
+        if (!/不明なアクション/.test(String(err && err.message || err))) throw err;
       }
-      await proMapLimit(chunks, 3, async (chunk) => {
-        let images = null;
-        try {
-          const res = await proApi('getImages', { testId, fileIds: chunk }, { background: true });
-          if (Array.isArray(res.images)) images = res.images;
-        } catch (err) {
-          if (!/不明なアクション/.test(String(err && err.message || err))) throw err;
-        }
-        if (!images) { // 旧GAS向けフォールバック
-          await proMapLimit(chunk, PRO_UPLOAD_CONCURRENCY, (fid) => proFetchImage(testId, fid));
-          return;
-        }
-        const puts = [];
-        images.forEach((img) => {
-          if (!img || !img.fileId || !img.base64) return;
-          const dataUrl = 'data:' + (img.mimeType || 'image/jpeg') + ';base64,' + img.base64;
-          proImageMemCache.set(img.fileId, dataUrl);
-          puts.push(proIdbPut({ key: 'pro_img_' + img.fileId, dataUrl }));
-        });
-        await Promise.all(puts);
+      if (!images) { // 旧GAS向けフォールバック
+        await proMapLimit(missing, PRO_UPLOAD_CONCURRENCY, (fid) => proFetchImage(testId, fid));
+        return;
+      }
+      const puts = [];
+      images.forEach((img) => {
+        if (!img || !img.fileId || !img.base64) return;
+        const dataUrl = 'data:' + (img.mimeType || 'image/jpeg') + ';base64,' + img.base64;
+        proImageMemCache.set(img.fileId, dataUrl);
+        puts.push(proIdbPut({ key: 'pro_img_' + img.fileId, dataUrl }));
       });
+      await Promise.all(puts);
+    }
+
+    // --- 遅延読み込みキュー ---
+    // テストを開く時は最初の設問分だけ優先取得して表示し、残りは裏で取得する。
+    // 優先度: 2=今見ている設問（最優先） 1=開いた直後の優先分 0=裏読み
+    let proImageQueue = []; // {testId, fileId, priority, waiters:[resolve]}
+    let proImageQueueRunning = 0;
+    let proOnImageLoaded = null;   // (fileId, dataUrl) 画面側フック
+    let proOnImageQueueChange = null; // (残り枚数) 画面側フック
+    function proSetImageLoadedHook(fn) { proOnImageLoaded = fn; }
+    function proSetImageQueueHook(fn) { proOnImageQueueChange = fn; }
+    function proImageQueueRemaining() { return proImageQueue.length; }
+    function proNotifyImageQueue() {
+      if (proOnImageQueueChange) {
+        try { proOnImageQueueChange(proImageQueue.length); } catch (e) {}
+      }
+    }
+    // fileIds の取得をキューに入れる。既にキューにあるものは優先度を引き上げる。
+    // 返り値のPromiseは対象画像が揃った（または失敗した）時点で解決する。
+    function proQueueImages(testId, fileIds, priority) {
+      const prio = priority || 0;
+      const waits = [];
+      Array.from(new Set((fileIds || []).filter(Boolean))).forEach((fileId) => {
+        if (proImageMemCache.has(fileId)) return;
+        let entry = proImageQueue.find(e => e.fileId === fileId && e.testId === testId);
+        if (!entry) {
+          entry = { testId, fileId, priority: prio, waiters: [] };
+          proImageQueue.push(entry);
+        } else if (prio > entry.priority) {
+          entry.priority = prio;
+        }
+        waits.push(new Promise((resolve) => entry.waiters.push(resolve)));
+      });
+      proNotifyImageQueue();
+      proPumpImageQueue();
+      return Promise.all(waits);
+    }
+    function proPumpImageQueue() {
+      while (proImageQueueRunning < 2 && proImageQueue.length > 0) {
+        // 優先度の高い順（同点は登録順）に、同一テスト分を最大8枚まとめる
+        const sorted = proImageQueue.slice().sort((a, b) => b.priority - a.priority);
+        const head = sorted[0];
+        const batch = sorted.filter(e => e.testId === head.testId).slice(0, PRO_IMAGE_BATCH_SIZE);
+        proImageQueue = proImageQueue.filter(e => batch.indexOf(e) === -1);
+        proImageQueueRunning++;
+        proNotifyImageQueue();
+        (async () => {
+          try {
+            await proFetchImageBatch(head.testId, batch.map(e => e.fileId));
+          } catch (err) {
+            console.error('画像取得エラー:', err);
+          } finally {
+            batch.forEach((entry) => {
+              const dataUrl = proImageMemCache.get(entry.fileId) || null;
+              if (dataUrl && proOnImageLoaded) {
+                try { proOnImageLoaded(entry.fileId, dataUrl); } catch (e) {}
+              }
+              entry.waiters.forEach((resolve) => resolve(dataUrl));
+            });
+            proImageQueueRunning--;
+            proNotifyImageQueue();
+            proPumpImageQueue();
+          }
+        })();
+      }
+    }
+    // キュー内の全画像が揃うまで待つ（返却PDF生成など全画像が必要な場面用）
+    async function proWaitAllImages() {
+      while (proImageQueue.length > 0 || proImageQueueRunning > 0) {
+        await new Promise(r => setTimeout(r, 200));
+      }
+    }
+
+    async function proPrefetchImages(testId, fileIds) {
+      await proQueueImages(testId, fileIds, 1);
     }
 
     // 画像アップロードをまとめて送る。jobs: [{kind, fileName, dataUrl, assign(fileId)}]
@@ -1358,7 +1491,7 @@
     async function proUploadJobs(testId, jobs, opts) {
       const byDataUrl = new Map();
       (jobs || []).forEach((job) => {
-        if (!job.dataUrl) { job.assign(null); return; }
+        if (!job.dataUrl) { job.assign(job.presetFileId || null); return; }
         if (!byDataUrl.has(job.dataUrl)) byDataUrl.set(job.dataUrl, Object.assign({}, job, { assigns: [] }));
         byDataUrl.get(job.dataUrl).assigns.push(job.assign);
       });
@@ -1432,7 +1565,8 @@
           pagesPerStudent: appState.s1.pagesPerStudent,
           currentPage: appState.s1.currentPage,
           pages: appState.s1.pages.map(p => ({
-            pageNum: p.pageNum, dataUrl: p.dataUrl, width: p.width, height: p.height
+            pageNum: p.pageNum, dataUrl: p.dataUrl || null, fileId: p.fileId || null,
+            width: p.width, height: p.height
           })),
           boxes: proJsonClone(appState.s1.boxes || []),
           enableAspect: appState.s1.enableAspect
@@ -1448,6 +1582,7 @@
             scores1: proJsonClone(std.scores1 || {}),
             scores2: proJsonClone(std.scores2 || {}),
             fullPageImages: (std.fullPageImages || []).slice(),
+            fullPageFileIds: (std.fullPageFileIds || []).slice(),
             annotations: proJsonClone(std.annotations || []),
             pageOffsets: proJsonClone(std.pageOffsets || {}),
             cropScales: proJsonClone(std.cropScales || {})
@@ -1464,7 +1599,9 @@
       const jobs = [];
       const pages = snap.s1.pages.map(p => {
         const out = { pageNum: p.pageNum, fileId: null, width: p.width, height: p.height };
+        // 遅延読み込みで未取得（dataUrlなし）の画像は既存fileIdをそのまま保持する
         jobs.push({ kind: 'model', fileName: 'model_p' + p.pageNum + '.jpg', dataUrl: p.dataUrl,
+                    presetFileId: p.fileId || null,
                     assign: (fid) => { out.fileId = fid; } });
         return out;
       });
@@ -1472,10 +1609,9 @@
         const copy = Object.assign({}, q);
         delete copy.modelAnswerImage;
         copy.modelAnswerFileId = null;
-        if (q.modelAnswerImage) {
-          jobs.push({ kind: 'model', fileName: 'crop_' + q.id + '.jpg', dataUrl: q.modelAnswerImage,
-                      assign: (fid) => { copy.modelAnswerFileId = fid; } });
-        }
+        jobs.push({ kind: 'model', fileName: 'crop_' + q.id + '.jpg', dataUrl: q.modelAnswerImage,
+                    presetFileId: q.modelAnswerFileId || null,
+                    assign: (fid) => { copy.modelAnswerFileId = fid; } });
         return copy;
       };
       const questions = snap.s2.questions.map(boxOut);
@@ -1485,7 +1621,9 @@
         (std.fullPageImages || []).forEach((img, j) => {
           jobs.push({ kind: 'answers',
                       fileName: 'ans_' + String(i + 1).padStart(3, '0') + '_p' + (j + 1) + '.jpg',
-                      dataUrl: img, assign: (fid) => { fileIds[j] = fid; } });
+                      dataUrl: img,
+                      presetFileId: (std.fullPageFileIds || [])[j] || null,
+                      assign: (fid) => { fileIds[j] = fid; } });
         });
         return {
           studentNum: std.studentNum, name: std.name,
@@ -1526,6 +1664,99 @@
       }, { background: !(opts && opts.foreground) });
     }
 
+    // --- 未同期作業のローカル退避（保存中にブラウザを閉じた場合の復元用） ---
+    // 変更のたびにスナップショットをIndexedDBへ退避し、クラウド保存成功で消す。
+    // 次回同じテストを開いた時、退避がクラウドより新しければ復元を提案する。
+    // アップロード済み画像はfileId参照に置き換えて退避サイズを抑える。
+    let proPendingSaveTimer = null;
+    function proPendingKey(testId) { return 'pro_pending_' + testId; }
+    function proSnapshotForPending(snapshot) {
+      const snap = proJsonClone(snapshot);
+      const ref = (dataUrl) => (dataUrl && proUploadedByDataUrl.get(dataUrl)) || null;
+      (snap.s1.pages || []).forEach(p => {
+        const fid = ref(p.dataUrl) || p.fileId || null;
+        if (fid) { p.fileId = fid; p.dataUrl = null; }
+      });
+      const boxRef = (q) => {
+        const fid = ref(q.modelAnswerImage) || q.modelAnswerFileId || null;
+        if (fid) { q.modelAnswerFileId = fid; q.modelAnswerImage = null; }
+      };
+      (snap.s2.questions || []).forEach(boxRef);
+      (snap.s2.metaBoxes || []).forEach(boxRef);
+      (snap.s2.students || []).forEach(std => {
+        std.fullPageFileIds = (std.fullPageImages || []).map((img, j) =>
+          ref(img) || (std.fullPageFileIds || [])[j] || null);
+        std.fullPageImages = (std.fullPageImages || []).map((img, j) =>
+          std.fullPageFileIds[j] ? null : img);
+      });
+      return snap;
+    }
+    async function proSavePendingSnapshot(testId, snapshot) {
+      if (!testId) return false;
+      const snap = snapshot || proBuildCloudSnapshot();
+      return proIdbPut({
+        key: proPendingKey(testId), testId,
+        updatedAt: Date.now(),
+        snapshot: proSnapshotForPending(snap)
+      });
+    }
+    // 連打中はまとめて退避（最後の変更から300ms後）。同期開始時にも即退避する。
+    function proSchedulePendingSave() {
+      const testId = appState.currentTestId;
+      if (!testId) return;
+      if (proPendingSaveTimer) clearTimeout(proPendingSaveTimer);
+      proPendingSaveTimer = setTimeout(() => {
+        proPendingSaveTimer = null;
+        // 保存成功後に発火した場合は退避しない（復元の誤提案防止）
+        if (appState.currentTestId === testId && (proCloudDirty || proCloudSyncing)) {
+          proSavePendingSnapshot(testId);
+        }
+      }, 300);
+    }
+    async function proLoadPending(testId) {
+      const rec = await proIdbGet(proPendingKey(testId));
+      return (rec && rec.snapshot) ? rec : null;
+    }
+    async function proClearPending(testId) {
+      if (proPendingSaveTimer) { clearTimeout(proPendingSaveTimer); proPendingSaveTimer = null; }
+      return proIdbDelete(proPendingKey(testId));
+    }
+    // 退避がクラウド保存より新しいか（保存完了直後の取りこぼし誤検出を避け1秒の猶予）
+    function proPendingIsNewer(pending, cloudUpdatedAt) {
+      if (!pending || !pending.updatedAt) return false;
+      const cloudMs = cloudUpdatedAt ? Date.parse(cloudUpdatedAt) : NaN;
+      if (isNaN(cloudMs)) return true;
+      return pending.updatedAt > cloudMs + 1000;
+    }
+    // 退避スナップショットを展開用データ形式へ変換
+    function proPendingToExpandData(pending) {
+      const snap = pending.snapshot || {};
+      return {
+        meta: snap.meta || {},
+        s1: snap.s1 ? {
+          pagesPerStudent: snap.s1.pagesPerStudent, currentPage: snap.s1.currentPage,
+          pages: (snap.s1.pages || []).map(p => ({
+            pageNum: p.pageNum, width: p.width, height: p.height,
+            dataUrl: p.dataUrl || null, fileId: p.fileId || null
+          })),
+          boxes: snap.s1.boxes || [], enableAspect: snap.s1.enableAspect
+        } : null,
+        s2: snap.s2 ? {
+          pagesPerStudent: snap.s2.pagesPerStudent,
+          questions: snap.s2.questions || [], metaBoxes: snap.s2.metaBoxes || [],
+          isDoubleMode: snap.s2.isDoubleMode, gridSize: snap.s2.gridSize,
+          studentsSummary: (snap.s2.students || []).map(std => ({
+            studentNum: std.studentNum, name: std.name,
+            scores1: std.scores1 || {}, scores2: std.scores2 || {},
+            fullPageImages: std.fullPageImages || [],
+            fullPageFileIds: std.fullPageFileIds || [],
+            annotations: std.annotations || [],
+            pageOffsets: std.pageOffsets || {}, cropScales: std.cropScales || {}
+          }))
+        } : null
+      };
+    }
+
     // 同期を1回実行する。成功で true、失敗で false（失敗時は自動再試行を予約）
     function proRunCloudSync(opts) {
       if (proCloudSyncing) return proCloudSyncPromise;
@@ -1538,10 +1769,15 @@
       proCloudSyncPromise = (async () => {
         let ok = true;
         try {
+          // 保存中に閉じられても復元できるよう、同期前にまずローカルへ退避
+          await proSavePendingSnapshot(testId, snapshot);
           await proCloudSync(testId, snapshot, opts);
           proCloudRetryCount = 0;
           proLastSavedAt = new Date();
-          if (!proCloudDirty) proSetSaveIndicator('saved');
+          if (!proCloudDirty) {
+            proSetSaveIndicator('saved');
+            proClearPending(testId); // クラウド保存済みのため退避は不要
+          }
         } catch (err) {
           ok = false;
           console.error('クラウド保存エラー:', err);
@@ -1574,6 +1810,7 @@
     function proScheduleCloudSync() {
       if (!appState.currentTestId || !authState.currentUser) return;
       proCloudDirty = true;
+      proSchedulePendingSave(); // 未同期分をローカル退避（切断対策）
       if (!proCloudSyncing) proSetSaveIndicator('waiting');
       // 既に予約済み・実行中ならタイマーを延ばさない。
       // （串刺し採点の連打でデバウンスが永久に先送りされ、保存されない問題の対策）
@@ -1603,245 +1840,104 @@
       }
     }
 
-    // クラウドのstateを現行形式（dataUrl入り）へ展開
-    async function proExpandState(testId, state) {
-      const data = { meta: state.meta, s1: null, s2: null };
-      // 全画像を先にまとめて取得（以降の proFetchImage はメモリ／IDBヒット）
-      const allFileIds = [];
-      if (state.s1) (state.s1.pages || []).forEach(p => allFileIds.push(p.fileId));
-      if (state.s2) {
-        (state.s2.questions || []).forEach(q => allFileIds.push(q.modelAnswerFileId));
-        (state.s2.metaBoxes || []).forEach(q => allFileIds.push(q.modelAnswerFileId));
-        (state.s2.studentsSummary || []).forEach(std =>
-          (std.fullPageFileIds || []).forEach(fid => allFileIds.push(fid)));
+    // 展開データ内の全fileIdを集める
+    function proCollectFileIds(data) {
+      const ids = [];
+      if (data.s1) (data.s1.pages || []).forEach(p => ids.push(p.fileId));
+      if (data.s2) {
+        (data.s2.questions || []).forEach(q => ids.push(q.modelAnswerFileId));
+        (data.s2.metaBoxes || []).forEach(q => ids.push(q.modelAnswerFileId));
+        (data.s2.studentsSummary || []).forEach(std =>
+          (std.fullPageFileIds || []).forEach(fid => ids.push(fid)));
       }
-      await proPrefetchImages(testId, allFileIds);
-      if (state.s1) {
-        const pages = await proMapLimit(state.s1.pages || [], PRO_UPLOAD_CONCURRENCY, async (p) => ({
-          pageNum: p.pageNum, width: p.width, height: p.height,
-          dataUrl: await proFetchImage(testId, p.fileId)
-        }));
-        data.s1 = { pagesPerStudent: state.s1.pagesPerStudent, currentPage: state.s1.currentPage,
-                    pages, boxes: state.s1.boxes || [], enableAspect: state.s1.enableAspect };
+      return Array.from(new Set(ids.filter(Boolean)));
+    }
+    // 最初の設問の採点に必要な画像（模範ページ＋模範切り抜き＋その頁の全答案）
+    function proPriorityFileIds(data, questionIndex) {
+      const ids = [];
+      if (data.s1) (data.s1.pages || []).forEach(p => ids.push(p.fileId)); // 模範は1〜2枚のみ
+      if (data.s2) {
+        const questions = data.s2.questions || [];
+        const q = questions[questionIndex || 0] || questions[0];
+        if (q) ids.push(q.modelAnswerFileId);
+        (data.s2.metaBoxes || []).forEach(m => ids.push(m.modelAnswerFileId));
+        const page = q ? (q.page || 1) : 1;
+        (data.s2.studentsSummary || []).forEach(std =>
+          ids.push((std.fullPageFileIds || [])[page - 1]));
       }
-      if (state.s2) {
-        const expandQ = async (q) => {
-          const copy = Object.assign({}, q);
-          copy.modelAnswerImage = q.modelAnswerFileId
-            ? await proFetchImage(testId, q.modelAnswerFileId) : null;
-          delete copy.modelAnswerFileId;
-          return copy;
-        };
-        const questions = await proMapLimit(state.s2.questions || [], PRO_UPLOAD_CONCURRENCY, expandQ);
-        const metaBoxes = await proMapLimit(state.s2.metaBoxes || [], PRO_UPLOAD_CONCURRENCY, expandQ);
-        const studentsSummary = await proMapLimit(state.s2.studentsSummary || [], 2, async (std) => {
-          const imgs = await proMapLimit(std.fullPageFileIds || [], PRO_UPLOAD_CONCURRENCY,
-            (fid) => proFetchImage(testId, fid));
-          return {
-            studentNum: std.studentNum, name: std.name,
-            scores1: std.scores1 || {}, scores2: std.scores2 || {},
-            fullPageImages: imgs, annotations: std.annotations || [],
-            pageOffsets: std.pageOffsets || {}, cropScales: std.cropScales || {}
-          };
+      return Array.from(new Set(ids.filter(Boolean)));
+    }
+    // メモリキャッシュにある画像を展開データへ反映する
+    function proApplyCachedImages(data) {
+      const get = (fid) => (fid && proImageMemCache.get(fid)) || null;
+      if (data.s1) (data.s1.pages || []).forEach(p => { if (!p.dataUrl) p.dataUrl = get(p.fileId); });
+      if (data.s2) {
+        const applyQ = (q) => { if (!q.modelAnswerImage) q.modelAnswerImage = get(q.modelAnswerFileId); };
+        (data.s2.questions || []).forEach(applyQ);
+        (data.s2.metaBoxes || []).forEach(applyQ);
+        (data.s2.studentsSummary || []).forEach(std => {
+          std.fullPageImages = (std.fullPageFileIds || []).map((fid, j) =>
+            (std.fullPageImages || [])[j] || get(fid));
         });
-        data.s2 = { pagesPerStudent: state.s2.pagesPerStudent, questions, metaBoxes,
-                    isDoubleMode: state.s2.isDoubleMode, gridSize: state.s2.gridSize, studentsSummary };
       }
       return data;
     }
-
-
-    const signinModal = document.getElementById('signin-modal');
-    const signinForm = document.getElementById('signin-form');
-    const signinError = document.getElementById('signin-error');
-    const currentUserDisplay = document.getElementById('current-user-display');
-    const btnSubmitSignin = document.getElementById('btn-submit-signin');
-    signinForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      signinError.classList.add('hidden');
-
-      const gasUrl = getGasUrl();
-      if (!gasUrl) {
-        showSigninError("APIエンドポイントURLが未設定です。");
-        return;
+    // 展開データの画像を遅延取得する: 優先分だけ待って返し、残りは裏で取得。
+    // 未取得分は dataUrl=null のまま fileId を保持する（保存時に参照を失わない）。
+    // opts.lazy=false の場合は全画像が揃うまで待つ（従来動作）。
+    async function proFillImagesLazy(testId, data, opts) {
+      const lazy = !opts || opts.lazy !== false;
+      proApplyCachedImages(data);
+      const allIds = proCollectFileIds(data);
+      if (!lazy) {
+        await proQueueImages(testId, allIds, 1);
+        return proApplyCachedImages(data);
       }
-
-      const userId = document.getElementById('signin-userid').value.trim();
-      const password = document.getElementById('signin-password').value;
-
-      btnSubmitSignin.disabled = true;
-      btnSubmitSignin.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i><span>ID確認中...</span>';
-      proServerOverlayBegin();
-
-      try {
-        const response = await fetch(gasUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({
-            action: 'signIn',
-            userId: userId,
-            password: password
-          })
-        });
-
-        const res = await response.json();
-
-        if (!res.success) {
-          showSigninError(res.message || "サインインに失敗しました。");
-          return;
-        }
-
-        // 認証成功
-        authState.currentUser = res.user;
-        authState.password = password;
-        sessionStorage.setItem('d_saiten_auth_user', JSON.stringify(res.user));
-        sessionStorage.setItem('d_saiten_auth_pw', password);
-
-        currentUserDisplay.textContent = `${res.user.name} (${res.user.userId})`;
-        signinModal.classList.add('hidden');
-        signinForm.reset();
-
-        // 採点ポータル画面を開く
-        showPortal();
-
-      } catch (err) {
-        console.error("認証通信エラー:", err);
-        showSigninError("認証サーバーへの接続に失敗しました。ネットワーク環境をご確認ください。");
-      } finally {
-        proServerOverlayEnd();
-        btnSubmitSignin.disabled = false;
-        btnSubmitSignin.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i><span>サインインして開始</span>';
-      }
-    });
-
-    function showSigninError(msg) {
-      signinError.textContent = msg;
-      signinError.classList.remove('hidden');
+      const priorityIds = proPriorityFileIds(data, opts && opts.questionIndex);
+      const restIds = allIds.filter(fid => priorityIds.indexOf(fid) === -1);
+      const priorityDone = proQueueImages(testId, priorityIds, 1); // 先に優先分を開始
+      if (restIds.length > 0) proQueueImages(testId, restIds, 0); // 残りは裏読み（待たない）
+      await priorityDone;
+      return proApplyCachedImages(data);
     }
 
-    document.getElementById('btn-sign-out').addEventListener('click', async () => {
-      if (confirm('サインアウトしますか？')) {
-        const flushed = await proFlushCloudSync();
-        if (!flushed && !confirm('クラウド保存に失敗しています。このままサインアウトしますか？（未保存の変更が失われる可能性があります）')) return;
-        sessionStorage.removeItem('d_saiten_auth_user');
-        sessionStorage.removeItem('d_saiten_auth_pw');
-        authState.currentUser = null;
-        authState.password = null;
-        currentUserDisplay.textContent = '未サインイン';
-        signinModal.classList.remove('hidden');
-        document.getElementById('signin-userid').focus();
+    // クラウドのstateを現行形式（dataUrl入り）へ展開
+    async function proExpandState(testId, state, opts) {
+      const data = { meta: state.meta, s1: null, s2: null };
+      if (state.s1) {
+        data.s1 = {
+          pagesPerStudent: state.s1.pagesPerStudent, currentPage: state.s1.currentPage,
+          pages: (state.s1.pages || []).map(p => ({
+            pageNum: p.pageNum, width: p.width, height: p.height,
+            dataUrl: null, fileId: p.fileId || null
+          })),
+          boxes: state.s1.boxes || [], enableAspect: state.s1.enableAspect
+        };
       }
-    });
-
-    function checkAuthSession() {
-      const saved = sessionStorage.getItem('d_saiten_auth_user');
-      if (saved) {
-        try {
-          const user = JSON.parse(saved);
-          authState.currentUser = user;
-          authState.password = sessionStorage.getItem('d_saiten_auth_pw');
-          if (!authState.password) { sessionStorage.removeItem('d_saiten_auth_user'); throw new Error('no pw'); }
-          currentUserDisplay.textContent = `${user.name} (${user.userId})`;
-          signinModal.classList.add('hidden');
-          showPortal();
-          return;
-        } catch (e) {
-          sessionStorage.removeItem('d_saiten_auth_user');
-        }
+      if (state.s2) {
+        const expandQ = (q) => {
+          const copy = Object.assign({}, q);
+          copy.modelAnswerImage = null;
+          copy.modelAnswerFileId = q.modelAnswerFileId || null;
+          return copy;
+        };
+        data.s2 = {
+          pagesPerStudent: state.s2.pagesPerStudent,
+          questions: (state.s2.questions || []).map(expandQ),
+          metaBoxes: (state.s2.metaBoxes || []).map(expandQ),
+          isDoubleMode: state.s2.isDoubleMode, gridSize: state.s2.gridSize,
+          studentsSummary: (state.s2.studentsSummary || []).map(std => ({
+            studentNum: std.studentNum, name: std.name,
+            scores1: std.scores1 || {}, scores2: std.scores2 || {},
+            fullPageImages: (std.fullPageFileIds || []).map(() => null),
+            fullPageFileIds: (std.fullPageFileIds || []).slice(),
+            annotations: std.annotations || [],
+            pageOffsets: std.pageOffsets || {}, cropScales: std.cropScales || {}
+          }))
+        };
       }
-      currentUserDisplay.textContent = '未サインイン';
-      signinModal.classList.remove('hidden');
+      return proFillImagesLazy(testId, data, opts);
     }
-
-    // --- パスワード変更モーダル制御 ---
-    const changePwModal = document.getElementById('change-pw-modal');
-    const changePwForm = document.getElementById('change-pw-form');
-    const changePwError = document.getElementById('change-pw-error');
-    const btnSubmitChangePw = document.getElementById('btn-submit-change-pw');
-    const btnUserProfile = document.getElementById('btn-user-profile');
-
-    if (btnUserProfile) {
-      btnUserProfile.addEventListener('click', () => {
-        if (!authState.currentUser) {
-          alert('サインイン情報が見つかりません。一度再サインインしてください。');
-          return;
-        }
-        changePwForm.reset();
-        changePwError.classList.add('hidden');
-        changePwModal.classList.remove('hidden');
-        document.getElementById('new-password-input').focus();
-      });
-    }
-
-    function closeChangePwModal() {
-      changePwModal.classList.add('hidden');
-      changePwForm.reset();
-    }
-
-    changePwForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      changePwError.classList.add('hidden');
-
-      if (!authState.currentUser || !authState.currentUser.userId) {
-        changePwError.textContent = 'サインイン状態が無効です。一度再サインインしてください。';
-        changePwError.classList.remove('hidden');
-        return;
-      }
-
-      const newPw = document.getElementById('new-password-input').value;
-      const confirmPw = document.getElementById('confirm-password-input').value;
-
-      if (newPw !== confirmPw) {
-        changePwError.textContent = 'パスワードが一致しません。もう一度ご確認ください。';
-        changePwError.classList.remove('hidden');
-        return;
-      }
-
-      if (newPw.length < 3) {
-        changePwError.textContent = 'パスワードは3文字以上で設定してください。';
-        changePwError.classList.remove('hidden');
-        return;
-      }
-
-      const gasUrl = getGasUrl();
-      proServerOverlayBegin();
-      btnSubmitChangePw.disabled = true;
-      btnSubmitChangePw.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i><span>更新中...</span>';
-
-      try {
-        const response = await fetch(gasUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({
-            action: 'changePassword',
-            userId: authState.currentUser.userId,
-            password: authState.password,
-            newPassword: newPw
-          })
-        });
-
-        const res = await response.json();
-
-        if (!res.success) {
-          changePwError.textContent = res.message || 'パスワードの変更に失敗しました。';
-          changePwError.classList.remove('hidden');
-          return;
-        }
-
-        authState.password = newPw; sessionStorage.setItem('d_saiten_auth_pw', newPw);
-        alert('パスワードを正常に更新しました！次回から新しいパスワードでサインインしてください。');
-        closeChangePwModal();
-
-      } catch (err) {
-        console.error('パスワード変更通信エラー:', err);
-        changePwError.textContent = 'サーバーとの通信に失敗しました。';
-        changePwError.classList.remove('hidden');
-      } finally {
-        proServerOverlayEnd();
-        btnSubmitChangePw.disabled = false;
-        btnSubmitChangePw.innerHTML = '<i class="fa-solid fa-check"></i><span>更新する</span>';
-      }
-    });
 
     // ================= 2. モード切替制御（簡易モード / 通常モード） =================
     let currentUiMode = localStorage.getItem('d_saiten_ui_mode') || 'simple';
@@ -2242,6 +2338,7 @@
               pages: appState.s1.pages.map(p => ({
                 pageNum: p.pageNum,
                 dataUrl: p.dataUrl,
+                fileId: p.fileId || null,
                 width: p.width,
                 height: p.height
               })),
@@ -2260,6 +2357,7 @@
                 scores1: std.scores1,
                 scores2: std.scores2,
                 fullPageImages: std.fullPageImages,
+                fullPageFileIds: std.fullPageFileIds || [],
                 annotations: std.annotations || [],
                 pageOffsets: std.pageOffsets || {},
                 cropScales: std.cropScales || {}
@@ -2296,7 +2394,7 @@
           return;
         }
       }
-      showLoading('テストデータを読み込み中...', 'クラウドから用紙・答案データを取得しています...');
+      showLoading('テストデータを読み込み中...', '最初の設問の画像を優先取得しています...');
       if (autoSaveTimeout) { clearTimeout(autoSaveTimeout); autoSaveTimeout = null; }
       isRestoringSession = true;
       appState.currentTestId = testId;
@@ -2308,12 +2406,35 @@
       try {
         const res = await proApi('getState', { testId });
         const state = res.state || { meta: res.meta || { id: testId } };
-        const data = await proExpandState(testId, state);
+        // 保存中にブラウザを閉じた場合のローカル退避がクラウドより新しければ復元を提案
+        let data = null;
+        let restoredPending = false;
+        const pending = await proLoadPending(testId);
+        const cloudUpdatedAt = (res.test && res.test.updatedAt) || (res.meta && res.meta.updatedAt) || null;
+        if (pending && proPendingIsNewer(pending, cloudUpdatedAt)) {
+          hideLoading();
+          const when = new Date(pending.updatedAt).toLocaleString('ja-JP');
+          if (confirm(`未保存の作業がこのPCに残っています（${when} 時点）。\nクラウド保存が完了する前に閉じられた可能性があります。\n\n「OK」= 退避した作業を復元してクラウドへ保存し直す\n「キャンセル」= 退避を破棄してクラウド版を開く`)) {
+            data = await proFillImagesLazy(testId, proPendingToExpandData(pending), {});
+            restoredPending = true;
+          } else {
+            await proClearPending(testId);
+          }
+          showLoading('テストデータを読み込み中...', '最初の設問の画像を優先取得しています...');
+        }
+        if (!data) {
+          // 遅延読み込み: 最初の設問分を優先取得して表示し、残りは裏で取得
+          data = await proExpandState(testId, state, {});
+        }
         appState.currentTestMeta = data.meta || { id: testId, name: '名称未設定テスト' };
         await restoreSessionData(data);
         isRestoringSession = false;
         hideLoading();
         showGradingWorkspace();
+        if (restoredPending) {
+          // 復元した作業をクラウドへ保存し直す（成功すれば退避は消える）
+          proScheduleCloudSync();
+        }
       } catch (err) {
         isRestoringSession = false;
         hideLoading();
@@ -2349,6 +2470,10 @@
                 const canvas = document.createElement('canvas');
                 canvas.width = p.width;
                 canvas.height = p.height;
+                if (!p.dataUrl) { // 遅延読み込みで未取得（裏読み完了時に差し替わる）
+                  resolve({ ...p, canvas: canvas });
+                  return;
+                }
                 const ctx = canvas.getContext('2d');
                 const img = new Image();
                 img.onload = () => {
@@ -2386,6 +2511,7 @@
               const elements = await Promise.all((std.fullPageImages || []).map(url => {
                 return new Promise((res) => {
                   const img = new Image();
+                  if (!url) { res(img); return; } // 未取得（裏読み完了時に差し替わる）
                   img.onload = () => res(img);
                   img.onerror = () => res(img);
                   img.src = url;
@@ -2805,12 +2931,18 @@
         const safeW = Math.max(10, Math.min(pw - safeX, box.w));
         const safeH = Math.max(10, Math.min(ph - safeY, box.h));
 
-        if (pageInfo && pageInfo.canvas) {
+        let modelFileId = null;
+        if (pageInfo && pageInfo.canvas && pageInfo.dataUrl) {
           cropCanvas.width = safeW;
           cropCanvas.height = safeH;
           cropCtx.clearRect(0, 0, safeW, safeH);
           cropCtx.drawImage(pageInfo.canvas, safeX, safeY, safeW, safeH, 0, 0, safeW, safeH);
           modelImg = cropCanvas.toDataURL('image/jpeg', 0.88);
+        } else {
+          // 模範ページが遅延読み込みで未取得の間は、既存の模範切り抜きを保持する
+          const prev = [...(appState.s2.questions || []), ...(appState.s2.metaBoxes || [])]
+            .find(q => q.id === box.id);
+          if (prev) { modelImg = prev.modelAnswerImage || null; modelFileId = prev.modelAnswerFileId || null; }
         }
 
         return {
@@ -2822,6 +2954,7 @@
           rubric: box.rubric || '',
           aspect: box.aspect || 'knowledge',
           modelAnswerImage: modelImg,
+          modelAnswerFileId: modelFileId,
           normalized: {
             x: +(safeX / pw).toFixed(5),
             y: +(safeY / ph).toFixed(5),
@@ -3015,7 +3148,8 @@
         loadingSubtitle.textContent = `ページ ${p} / ${numPages} をレンダリング中...`;
         const page = await pdf.getPage(p);
         const baseViewport = page.getViewport({ scale: 1.0 });
-        const targetScale = Math.min(2200 / baseViewport.width, 2.5);
+        const quality = proGetImageQuality();
+        const targetScale = Math.min(quality.modelWidth / baseViewport.width, 2.5);
         const viewport = page.getViewport({ scale: targetScale });
 
         const pageCanvas = document.createElement('canvas');
@@ -3032,7 +3166,7 @@
         appState.s1.pages = finalCanvases.map((cv, idx) => ({
           pageNum: idx + 1,
           canvas: cv,
-          dataUrl: cv.toDataURL('image/jpeg', 0.9),
+          dataUrl: cv.toDataURL('image/jpeg', proGetImageQuality().modelJpeg),
           width: cv.width,
           height: cv.height
         }));
@@ -3052,11 +3186,13 @@
         reader.onload = (ev) => {
           const img = new Image();
           img.onload = () => {
+            const quality = proGetImageQuality();
+            const shrink = Math.min(1, quality.modelWidth / img.width);
             const pageCanvas = document.createElement('canvas');
-            pageCanvas.width = img.width;
-            pageCanvas.height = img.height;
+            pageCanvas.width = Math.round(img.width * shrink);
+            pageCanvas.height = Math.round(img.height * shrink);
             const pageCtx = pageCanvas.getContext('2d');
-            pageCtx.drawImage(img, 0, 0);
+            pageCtx.drawImage(img, 0, 0, pageCanvas.width, pageCanvas.height);
             hideLoading();
 
             openRotationModal('模範解答 用紙の向き確認', [pageCanvas], (finalCanvases) => {
@@ -3065,7 +3201,7 @@
               appState.s1.pages = [{
                 pageNum: 1,
                 canvas: cv,
-                dataUrl: cv.toDataURL('image/jpeg', 0.9),
+                dataUrl: cv.toDataURL('image/jpeg', proGetImageQuality().modelJpeg),
                 width: cv.width,
                 height: cv.height
               }];
@@ -3102,6 +3238,10 @@
 
     function switchS1Page(pageNum) {
       appState.s1.currentPage = pageNum;
+      const targetPage = appState.s1.pages.find(p => p.pageNum === pageNum);
+      if (targetPage && !targetPage.dataUrl && targetPage.fileId && appState.currentTestId) {
+        proQueueImages(appState.currentTestId, [targetPage.fileId], 2);
+      }
       appState.s1.selectedIds = [];
       appState.s1.autoHoverBox = null;
       renderS1PageTabs();
@@ -4318,6 +4458,14 @@
     function onS2QuestionChanged(newIndex) {
       if (newIndex < 0 || newIndex >= appState.s2.questions.length) return;
       appState.s2.currentQIndex = newIndex;
+      // 未取得画像の設問へ移動したら、その分を最優先で取得する（表示は止めない）
+      const targetQ = appState.s2.questions[newIndex];
+      if (targetQ && appState.currentTestId) {
+        const pageIdx = (targetQ.page || 1) - 1;
+        const ids = [targetQ.modelAnswerFileId];
+        appState.s2.students.forEach(std => ids.push((std.fullPageFileIds || [])[pageIdx]));
+        proQueueImages(appState.currentTestId, ids, 2);
+      }
       s2QSelect.value = newIndex;
       appState.s2.activeStudentIndex = 0;
       appState.s2.tileOffsets = {};
@@ -6231,7 +6379,7 @@
         for (let p = 1; p <= totalPdfPages; p++) {
           loadingSubtitle.textContent = `ページ ${p} / ${totalPdfPages} をレンダリング中...`;
           const page = await pdf.getPage(p);
-          const viewport = page.getViewport({ scale: 2.0 });
+          const viewport = page.getViewport({ scale: proGetImageQuality().scale });
           const vCanvas = document.createElement('canvas');
           vCanvas.width = viewport.width;
           vCanvas.height = viewport.height;
@@ -6269,7 +6417,7 @@
             for (let p = 1; p <= pagesPerStudent; p++) {
               const actualIdx = s * pagesPerStudent + (p - 1);
               const cv = rotatedPages[actualIdx];
-              const pageDataUrl = cv.toDataURL('image/jpeg', 0.82);
+              const pageDataUrl = cv.toDataURL('image/jpeg', proGetImageQuality().jpeg);
               stdImages.push(pageDataUrl);
 
               const imgEl = new Image();
@@ -6401,6 +6549,11 @@
     // 生徒返却用PDF一括生成（〇×・総合得点 ＋ スタンプ・アノテーション自動合成）
     document.getElementById('s2-export-return-pdf-btn').addEventListener('click', async () => {
       if (appState.s2.students.length === 0) { alert('出力対象の答案データがありません。'); return; }
+      if (proImageQueueRemaining() > 0) {
+        showLoading('答案画像を読み込み中...', '裏で取得中の画像が揃うまでお待ちください');
+        await proWaitAllImages();
+        hideLoading();
+      }
 
       if (currentUiMode === 'normal' && appState.s2.isDoubleMode) {
         const mismatchCount = getMismatchCount();
@@ -6596,6 +6749,79 @@
       if (proCloudDirty && !proCloudSyncing) proFlushCloudSync();
     });
 
+    // --- 遅延読み込み: 裏で取得できた画像を画面へ反映（採点はブロックしない） ---
+    proSetImageLoadedHook((fileId, dataUrl) => {
+      // 模範ページ
+      const page = appState.s1.pages.find(pg => pg.fileId === fileId);
+      if (page && !page.dataUrl) {
+        page.dataUrl = dataUrl;
+        const img = new Image();
+        img.onload = () => {
+          if (!page.canvas) page.canvas = document.createElement('canvas');
+          page.canvas.width = page.width;
+          page.canvas.height = page.height;
+          page.canvas.getContext('2d').drawImage(img, 0, 0);
+          if (appState.s1.currentPage === page.pageNum) switchS1Page(page.pageNum);
+          // 模範切り抜きが未生成なら作り直す（枠は変えない）
+          const curQ = appState.s2.questions[appState.s2.currentQIndex];
+          if (curQ && !curQ.modelAnswerImage) syncStep1ToStep2();
+        };
+        img.src = dataUrl;
+      }
+      // 模範切り抜き（設問・メタ枠）
+      let modelChanged = false;
+      [...appState.s2.questions, ...appState.s2.metaBoxes].forEach(q => {
+        if (q.modelAnswerFileId === fileId && !q.modelAnswerImage) {
+          q.modelAnswerImage = dataUrl;
+          modelChanged = true;
+        }
+      });
+      if (modelChanged) updateS2HeaderAndModelView();
+      // 答案ページ
+      const curQ = appState.s2.questions[appState.s2.currentQIndex];
+      appState.s2.students.forEach((std, idx) => {
+        (std.fullPageFileIds || []).forEach((fid, pageIdx) => {
+          if (fid !== fileId || (std.fullPageImages && std.fullPageImages[pageIdx])) return;
+          if (!std.fullPageImages) std.fullPageImages = [];
+          std.fullPageImages[pageIdx] = dataUrl;
+          const img = new Image();
+          img.onload = () => {
+            if (curQ && (curQ.page || 1) === pageIdx + 1) redrawS2Tile(idx);
+            if (appState.s2.isSingleZoomMode && idx === appState.s2.activeStudentIndex) {
+              renderSingleZoomCanvas();
+            }
+          };
+          img.src = dataUrl;
+          if (!std.fullPageImgElements) std.fullPageImgElements = [];
+          std.fullPageImgElements[pageIdx] = img;
+        });
+      });
+    });
+    // 画像読み込み中バッジ（残り枚数表示・非ブロッキング）
+    proSetImageQueueHook((remaining) => {
+      const badge = document.getElementById('pro-image-loading');
+      if (!badge) return;
+      if (remaining > 0) {
+        badge.classList.remove('hidden');
+        badge.querySelector('span').textContent = `画像読み込み中… 残り${remaining}枚`;
+      } else {
+        badge.classList.add('hidden');
+      }
+    });
+
+    // --- 画質選択（ユーザーごとに記憶・Step1/Step2の2箇所を同期） ---
+    function proSyncQualitySelects() {
+      const current = proGetImageQuality().key;
+      document.querySelectorAll('.pro-quality-select').forEach(sel => { sel.value = current; });
+    }
+    document.querySelectorAll('.pro-quality-select').forEach(sel => {
+      sel.addEventListener('change', () => {
+        proSetImageQuality(sel.value);
+        proSyncQualitySelects();
+      });
+    });
+    proSyncQualitySelects();
+
     // 未保存の変更がある状態でタブを閉じようとしたら警告
     window.addEventListener('beforeunload', (e) => {
       if (proCloudDirty || proCloudSyncing || proCloudSyncTimer) {
@@ -6615,7 +6841,7 @@
   <div id="pro-manual-modal" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl">
       <div class="flex items-center justify-between px-5 py-3 border-b border-slate-800">
-        <h3 class="font-bold text-white text-sm"><i class="fa-solid fa-book-open mr-2 text-indigo-400"></i>でじたる採点くんPro マニュアル（Ver 1.0.2）</h3>
+        <h3 class="font-bold text-white text-sm"><i class="fa-solid fa-book-open mr-2 text-indigo-400"></i>でじたる採点くんPro マニュアル（Ver 1.0.3）</h3>
         <button type="button" id="btn-close-pro-manual" class="text-slate-400 hover:text-white px-2 py-1"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="overflow-y-auto px-5 py-4 text-xs leading-relaxed text-slate-300 space-y-3">
@@ -6632,6 +6858,9 @@
         <p>成績Excelと返却PDF（〇×・合計・スタンプ合成）をダウンロードできます。返却PDFは保存されず、生成のたびにダウンロードする方式です。</p>
         <h4 class="font-bold text-white">6. テストの削除・容量管理</h4>
         <p>テストの削除は作成者と管理者のみ可能です。削除するとDriveフォルダごと消えます。Driveの容量を圧迫する場合は、管理者が古いテストを適宜削除してください。</p>
+        <h4 class="font-bold text-white">7. 画像の画質・読み込み・保存中について</h4>
+        <p>上部の「画質」で、新規に読み込む模範・答案画像の画質を選べます（高画質／標準／軽量。選択はユーザーごとに記憶され、読込済みの画像は変わりません）。標準は容量・読み込み時間が約4割減り、通常の採点には十分な鮮明さです。テストを開く時は最初の設問の画像を先に表示し、残りは裏で読み込むため、左上に「画像読み込み中…残り○枚」と出ている間も採点できます。</p>
+        <p>保存表示が「クラウド保存中…（閉じないでください）」の間はタブを閉じないでください。万一閉じてしまっても、未保存の作業はこのPCに退避されており、次回同じテストを開いた時に復元するか確認が出ます。</p>
         <h4 class="font-bold text-white">注意</h4>
         <p>採点開始後に枠を変更すると既存の採点とずれるため、枠変更は原則行わないでください。保存表示が「クラウド保存失敗」の場合は、ネットワークを確認し、しばらく待つか再読み込みしてください（画面上の入力は保持されます）。</p>
       </div>
