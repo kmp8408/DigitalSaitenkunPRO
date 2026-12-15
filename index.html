@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>でじたる採点くんPro Ver 1.0.0</title>
+  <title>でじたる採点くんPro Ver 1.0.1</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
@@ -111,9 +111,9 @@
         <i class="fa-solid fa-pen-ruler text-xs"></i>
       </div>
       <span class="font-bold text-sm tracking-wide text-white">でじたる採点くんPro</span>
-      <span class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-mono">Ver 1.0.0</span>
+      <span class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-mono">Ver 1.0.1</span>
       <span id="autosave-indicator" class="text-[10px] text-emerald-400 flex items-center space-x-1 ml-2">
-        <i class="fa-solid fa-cloud-arrow-up"></i><span>自動保存済</span>
+        <i class="fa-solid fa-cloud-arrow-up"></i><span>クラウド保存済</span>
       </span>
 <!-- テスト一覧（ポータル）へ戻るボタン -->
       <button type="button" id="btn-back-to-portal" class="hidden ml-3 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg border border-slate-700 text-xs font-bold transition flex items-center space-x-1.5 shadow" title="作業内容を自動保存してテスト一覧画面へ戻る">
@@ -166,15 +166,6 @@
 
       <div class="w-px h-4 bg-slate-800 mx-1"></div>
 
-      <button id="global-export-json-btn" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded border border-slate-700 transition flex items-center space-x-1" title="枠定義と模範画像をJSONファイルとして保存">
-        <i class="fa-solid fa-download text-[11px] text-indigo-400"></i>
-        <span>JSON保存</span>
-      </button>
-      <label class="cursor-pointer px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded border border-slate-700 transition flex items-center space-x-1" title="過去に保存したJSONファイルを読み込む">
-        <i class="fa-solid fa-upload text-[11px] text-indigo-400"></i>
-        <span>JSON読込</span>
-        <input type="file" id="global-import-json-input" accept=".json" class="hidden">
-      </label>
     </div>
   </nav>
 
@@ -1091,16 +1082,6 @@
           <span>サインインして開始</span>
         </button>
 
-        <!-- 管理用：連携URL設定（折りたたみ） -->
-        <div class="pt-2 border-t border-slate-800">
-          <details class="text-[11px] text-slate-500">
-            <summary class="cursor-pointer hover:text-slate-400">⚙️ サーバー接続設定</summary>
-            <div class="mt-2 space-y-1">
-              <label class="block text-slate-400 text-[10px]">API Endpoint URL:</label>
-              <input type="text" id="setting-gas-url" class="w-full bg-slate-950 border border-slate-700 rounded p-1.5 text-slate-300 font-mono text-[10px] outline-none" placeholder="https://script.google.com/macros/s/.../exec">
-            </div>
-          </details>
-        </div>
       </form>
     </div>
   </div>
@@ -1112,10 +1093,8 @@
     }
 
     // ================= 1. Pro専用GAS（認証・クラウド保存） =================
-    const DEFAULT_GAS_URL = ""; // PRO_CONFIG.GAS_URL を使う（下記モジュール参照）
-
     function getGasUrl() {
-      return localStorage.getItem('d_saiten_pro_gas_url') || PRO_CONFIG.GAS_URL || DEFAULT_GAS_URL;
+      return PRO_CONFIG.GAS_URL;
     }
 
     const authState = {
@@ -1123,32 +1102,108 @@
       password: null // API呼び出し用（sessionStorageに保持、タブを閉じると消える）
     };
     // ================= Pro: クラウド保存層（GAS API＋IndexedDBキャッシュ） =================
-    // 引っ越し時は PRO_CONFIG.GAS_URL だけ差し替える（デプロイ後に親が設定）
+    // 引っ越し時は PRO_CONFIG.GAS_URL だけ差し替える
     const PRO_CONFIG = {
-      GAS_URL: 'https://script.google.com/macros/s/AKfycbxFY0WvTUPNEj1BRyPOXQs9Rk9HpCU54Gdzmh5S50pi1Go1jX3YaJUCFUYF9kKzaatqmA/exec', // TODO: Pro専用GASデプロイ後にURLを設定
-      APP_VERSION: '1.0.0'
+      GAS_URL: 'https://script.google.com/macros/s/AKfycbxFY0WvTUPNEj1BRyPOXQs9Rk9HpCU54Gdzmh5S50pi1Go1jX3YaJUCFUYF9kKzaatqmA/exec',
+      APP_VERSION: '1.0.1'
     };
     let proLastMetaList = [];
     let proCloudSyncTimer = null;
     let proCloudSyncing = false;
     let proCloudDirty = false;
+    let proCloudSyncPromise = null;
+    let proCloudRetryCount = 0;
+    let proLastSavedAt = null;
+    const PRO_SYNC_DELAY_MS = 1000; // 最初の変更からこの時間で同期開始（連打で延ばさない）
+    const PRO_UPLOAD_CONCURRENCY = 4; // 画像アップロード・取得の同時実行数
 
-    async function proApi(action, payload) {
+    // --- サーバーアクセス中オーバーレイ（250ms以上かかる通信でのみ表示・操作ブロック） ---
+    let proServerAccessCount = 0;
+    let proServerOverlayTimer = null;
+    let proServerOverlayEl = null;
+    function proServerOverlayBegin() {
+      proServerAccessCount++;
+      if (proServerAccessCount !== 1 || typeof document === 'undefined') return;
+      if (proServerOverlayTimer) clearTimeout(proServerOverlayTimer);
+      proServerOverlayTimer = setTimeout(() => {
+        proServerOverlayTimer = null;
+        if (proServerAccessCount <= 0) return;
+        if (!proServerOverlayEl) {
+          proServerOverlayEl = document.createElement('div');
+          proServerOverlayEl.id = 'pro-server-overlay';
+          proServerOverlayEl.setAttribute('style',
+            'position:fixed;inset:0;z-index:9999;background:rgba(2,6,23,0.72);' +
+            'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;');
+          proServerOverlayEl.innerHTML =
+            '<div style="width:52px;height:52px;border:4px solid #6366f1;border-top-color:transparent;' +
+            'border-radius:50%;animation:pro-spin 0.8s linear infinite;"></div>' +
+            '<div style="color:#fff;font-weight:bold;font-size:15px;">サーバーアクセス中…</div>' +
+            '<div style="color:#94a3b8;font-size:12px;">しばらくお待ちください</div>' +
+            '<style>@keyframes pro-spin{to{transform:rotate(360deg)}}</style>';
+        }
+        if (!proServerOverlayEl.parentNode) document.body.appendChild(proServerOverlayEl);
+      }, 250);
+    }
+    function proServerOverlayEnd() {
+      proServerAccessCount = Math.max(0, proServerAccessCount - 1);
+      if (proServerAccessCount > 0) return;
+      if (proServerOverlayTimer) { clearTimeout(proServerOverlayTimer); proServerOverlayTimer = null; }
+      if (proServerOverlayEl && proServerOverlayEl.parentNode) {
+        proServerOverlayEl.parentNode.removeChild(proServerOverlayEl);
+      }
+    }
+
+    // opts.background=true の通信（自動保存の画像送信等）は画面をブロックせず保存表示のみ
+    async function proApi(action, payload, opts) {
       const gasUrl = getGasUrl();
       if (!gasUrl) throw new Error('Pro用GAS URLが未設定です（PRO_CONFIG.GAS_URL）');
-      const body = Object.assign({}, payload || {}, {
-        action: action,
-        userId: authState.currentUser ? authState.currentUser.userId : '',
-        password: authState.password || ''
-      });
-      const response = await fetch(gasUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(body)
-      });
-      const res = await response.json();
-      if (!res.success) throw new Error(res.message || ('通信エラー: ' + action));
-      return res;
+      const background = !!(opts && opts.background);
+      if (!background) proServerOverlayBegin();
+      try {
+        const body = Object.assign({}, payload || {}, {
+          action: action,
+          userId: authState.currentUser ? authState.currentUser.userId : '',
+          password: authState.password || ''
+        });
+        const response = await fetch(gasUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(body)
+        });
+        const res = await response.json();
+        if (!res.success) throw new Error(res.message || ('通信エラー: ' + action));
+        return res;
+      } finally {
+        if (!background) proServerOverlayEnd();
+      }
+    }
+
+    // --- クラウド保存状態の表示（保存待ち／保存中／保存済み時刻／失敗） ---
+    function proSetSaveIndicator(state) {
+      let el = null;
+      try { el = autosaveIndicator; } catch (e) { el = null; }
+      if (!el) return;
+      const base = 'text-[10px] flex items-center space-x-1 ml-2 ';
+      if (state === 'waiting') {
+        el.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i><span>クラウド保存待ち…</span>';
+        el.className = base + 'text-amber-400';
+        el.title = '変更をクラウドへ保存します';
+      } else if (state === 'saving') {
+        el.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i><span>クラウド保存中…</span>';
+        el.className = base + 'text-amber-400';
+        el.title = 'クラウドへ保存中です';
+      } else if (state === 'saved') {
+        const t = proLastSavedAt
+          ? proLastSavedAt.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+          : '';
+        el.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i><span>クラウド保存済' + (t ? ' ' + t : '') + '</span>';
+        el.className = base + 'text-emerald-400';
+        el.title = 'クラウドへ保存済みです' + (t ? '（' + t + '）' : '');
+      } else if (state === 'error') {
+        el.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i><span>クラウド保存失敗（クリックで再試行）</span>';
+        el.className = base + 'text-rose-400 cursor-pointer';
+        el.title = '保存に失敗しました。クリックで再試行します（自動でも再試行します）';
+      }
     }
 
     function proFormatBytes(bytes) {
@@ -1157,6 +1212,22 @@
       if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
       if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
       return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+    }
+
+    // 同時実行数を制限して順序を保つ map
+    async function proMapLimit(items, limit, fn) {
+      const results = new Array(items.length);
+      let next = 0;
+      async function worker() {
+        while (next < items.length) {
+          const i = next++;
+          results[i] = await fn(items[i], i);
+        }
+      }
+      const workers = [];
+      for (let w = 0; w < Math.min(limit, items.length); w++) workers.push(worker());
+      await Promise.all(workers);
+      return results;
     }
 
     // --- 画像ハッシュ→fileId 対応表（IndexedDBキャッシュ） ---
@@ -1187,14 +1258,15 @@
     }
 
     // dataUrlをアップロードしてfileIdを返す（同一画像は再送しない）
-    async function proUploadImage(testId, kind, fileName, dataUrl) {
+    async function proUploadImage(testId, kind, fileName, dataUrl, opts) {
       if (!dataUrl) return null;
       const hash = await proHashDataUrl(dataUrl);
       const cached = await proIdbGet('pro_imgmap_' + testId + '_' + hash);
       if (cached && cached.fileId) return cached.fileId;
       const base64 = dataUrl.split(',')[1] || '';
       const mime = (dataUrl.match(/^data:([^;]+);/) || [])[1] || 'image/jpeg';
-      const res = await proApi('uploadImage', { testId, kind, fileName, mimeType: mime, base64 });
+      const res = await proApi('uploadImage', { testId, kind, fileName, mimeType: mime, base64 },
+        { background: !(opts && opts.foreground) });
       await proIdbPut({ key: 'pro_imgmap_' + testId + '_' + hash, fileId: res.fileId });
       await proIdbPut({ key: 'pro_img_' + res.fileId, dataUrl });
       return res.fileId;
@@ -1204,68 +1276,106 @@
       if (!fileId) return null;
       const cached = await proIdbGet('pro_img_' + fileId);
       if (cached && cached.dataUrl) return cached.dataUrl;
-      const res = await proApi('getImage', { testId, fileId });
+      // 読み込み画面（showLoading）で表示するため背景通信扱い
+      const res = await proApi('getImage', { testId, fileId }, { background: true });
       const dataUrl = 'data:' + (res.mimeType || 'image/jpeg') + ';base64,' + res.base64;
       await proIdbPut({ key: 'pro_img_' + fileId, dataUrl });
       return dataUrl;
     }
 
-    // 現在のappStateをクラウド形式（画像はfileId参照）へ変換して保存
-    async function proCloudSync(testId) {
-      const meta = appState.currentTestMeta || { id: testId };
-      const pages = [];
-      for (const p of appState.s1.pages) {
-        const fileId = await proUploadImage(testId, 'model', 'model_p' + p.pageNum + '.jpg', p.dataUrl);
-        pages.push({ pageNum: p.pageNum, fileId, width: p.width, height: p.height });
-      }
-      const questions = [];
-      for (const q of appState.s2.questions) {
-        const fileId = q.modelAnswerImage
-          ? await proUploadImage(testId, 'model', 'crop_' + q.id + '.jpg', q.modelAnswerImage) : null;
-        const copy = Object.assign({}, q);
-        delete copy.modelAnswerImage;
-        copy.modelAnswerFileId = fileId;
-        questions.push(copy);
-      }
-      const metaBoxes = [];
-      for (const q of appState.s2.metaBoxes) {
-        const fileId = q.modelAnswerImage
-          ? await proUploadImage(testId, 'model', 'crop_' + q.id + '.jpg', q.modelAnswerImage) : null;
-        const copy = Object.assign({}, q);
-        delete copy.modelAnswerImage;
-        copy.modelAnswerFileId = fileId;
-        metaBoxes.push(copy);
-      }
-      const studentsSummary = [];
-      for (let i = 0; i < appState.s2.students.length; i++) {
-        const std = appState.s2.students[i];
-        const fileIds = [];
-        const imgs = std.fullPageImages || [];
-        for (let j = 0; j < imgs.length; j++) {
-          fileIds.push(await proUploadImage(testId, 'answers',
-            'ans_' + String(i + 1).padStart(3, '0') + '_p' + (j + 1) + '.jpg', imgs[j]));
+    function proJsonClone(v) {
+      return v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+    }
+
+    // 同期開始時点の状態を切り取る（同期中に採点・テスト切替が起きても混ざらない）
+    function proBuildCloudSnapshot() {
+      return {
+        meta: proJsonClone(appState.currentTestMeta || {}),
+        s1: {
+          pagesPerStudent: appState.s1.pagesPerStudent,
+          currentPage: appState.s1.currentPage,
+          pages: appState.s1.pages.map(p => ({
+            pageNum: p.pageNum, dataUrl: p.dataUrl, width: p.width, height: p.height
+          })),
+          boxes: proJsonClone(appState.s1.boxes || []),
+          enableAspect: appState.s1.enableAspect
+        },
+        s2: {
+          pagesPerStudent: appState.s2.pagesPerStudent,
+          questions: proJsonClone(appState.s2.questions || []),
+          metaBoxes: proJsonClone(appState.s2.metaBoxes || []),
+          isDoubleMode: appState.s2.isDoubleMode,
+          gridSize: appState.s2.gridSize,
+          students: (appState.s2.students || []).map(std => ({
+            studentNum: std.studentNum, name: std.name,
+            scores1: proJsonClone(std.scores1 || {}),
+            scores2: proJsonClone(std.scores2 || {}),
+            fullPageImages: (std.fullPageImages || []).slice(),
+            annotations: proJsonClone(std.annotations || []),
+            pageOffsets: proJsonClone(std.pageOffsets || {}),
+            cropScales: proJsonClone(std.cropScales || {})
+          }))
         }
-        studentsSummary.push({
+      };
+    }
+
+    // スナップショットをクラウド形式（画像はfileId参照）へ変換して保存
+    // 画像アップロードは全体で同時4件まで（GAS側の排他待ちで詰まらない範囲）
+    async function proCloudSync(testId, snapshot, opts) {
+      const snap = snapshot || proBuildCloudSnapshot();
+      const meta = snap.meta || { id: testId };
+      const tasks = [];
+      const pages = snap.s1.pages.map(p => {
+        const out = { pageNum: p.pageNum, fileId: null, width: p.width, height: p.height };
+        tasks.push(async () => {
+          out.fileId = await proUploadImage(testId, 'model', 'model_p' + p.pageNum + '.jpg', p.dataUrl, opts);
+        });
+        return out;
+      });
+      const boxOut = (q) => {
+        const copy = Object.assign({}, q);
+        delete copy.modelAnswerImage;
+        copy.modelAnswerFileId = null;
+        if (q.modelAnswerImage) {
+          tasks.push(async () => {
+            copy.modelAnswerFileId = await proUploadImage(
+              testId, 'model', 'crop_' + q.id + '.jpg', q.modelAnswerImage, opts);
+          });
+        }
+        return copy;
+      };
+      const questions = snap.s2.questions.map(boxOut);
+      const metaBoxes = snap.s2.metaBoxes.map(boxOut);
+      const studentsSummary = snap.s2.students.map((std, i) => {
+        const fileIds = new Array((std.fullPageImages || []).length).fill(null);
+        (std.fullPageImages || []).forEach((img, j) => {
+          tasks.push(async () => {
+            fileIds[j] = await proUploadImage(testId, 'answers',
+              'ans_' + String(i + 1).padStart(3, '0') + '_p' + (j + 1) + '.jpg', img, opts);
+          });
+        });
+        return {
           studentNum: std.studentNum, name: std.name,
           scores1: std.scores1, scores2: std.scores2,
           fullPageFileIds: fileIds,
           annotations: std.annotations || [],
           pageOffsets: std.pageOffsets || {},
           cropScales: std.cropScales || {}
-        });
-      }
+        };
+      });
+      await proMapLimit(tasks, PRO_UPLOAD_CONCURRENCY, (t) => t());
       const state = {
         meta,
         s1: {
-          pagesPerStudent: appState.s1.pagesPerStudent,
-          currentPage: appState.s1.currentPage,
-          pages, boxes: appState.s1.boxes, enableAspect: appState.s1.enableAspect
+          pagesPerStudent: snap.s1.pagesPerStudent,
+          currentPage: snap.s1.currentPage,
+          pages, boxes: snap.s1.boxes, enableAspect: snap.s1.enableAspect
         },
         s2: {
-          pagesPerStudent: appState.s2.pagesPerStudent,
+          pagesPerStudent: snap.s2.pagesPerStudent,
           questions, metaBoxes,
-          isDoubleMode: appState.s2.isDoubleMode,
-          gridSize: appState.s2.gridSize,
+          isDoubleMode: snap.s2.isDoubleMode,
+          gridSize: snap.s2.gridSize,
           studentsSummary
         }
       };
@@ -1280,41 +1390,94 @@
         testId, state,
         meta: { name: meta.name || '', class: meta.class || '', subject: meta.subject || '',
                 studentCount: sCount, questionCount: qCount, progress }
-      });
+      }, { background: !(opts && opts.foreground) });
+    }
+
+    // 同期を1回実行する。成功で true、失敗で false（失敗時は自動再試行を予約）
+    function proRunCloudSync(opts) {
+      if (proCloudSyncing) return proCloudSyncPromise;
+      const testId = appState.currentTestId;
+      if (!testId || !authState.currentUser) return Promise.resolve(true);
+      const snapshot = proBuildCloudSnapshot();
+      proCloudSyncing = true;
+      proCloudDirty = false;
+      proSetSaveIndicator('saving');
+      proCloudSyncPromise = (async () => {
+        let ok = true;
+        try {
+          await proCloudSync(testId, snapshot, opts);
+          proCloudRetryCount = 0;
+          proLastSavedAt = new Date();
+          if (!proCloudDirty) proSetSaveIndicator('saved');
+        } catch (err) {
+          ok = false;
+          console.error('クラウド保存エラー:', err);
+          proCloudDirty = true;
+          proSetSaveIndicator('error');
+          proCloudRetryCount++;
+          const delay = Math.min(30000, 3000 * proCloudRetryCount);
+          if (!proCloudSyncTimer && appState.currentTestId === testId) {
+            proCloudSyncTimer = setTimeout(() => {
+              proCloudSyncTimer = null;
+              proRunCloudSync();
+            }, delay);
+          }
+        } finally {
+          proCloudSyncing = false;
+          proCloudSyncPromise = null;
+          // 同期中に新たな変更があったら、間を置かず次を回す
+          if (ok && proCloudDirty && !proCloudSyncTimer && appState.currentTestId === testId) {
+            proCloudSyncTimer = setTimeout(() => {
+              proCloudSyncTimer = null;
+              proRunCloudSync();
+            }, 300);
+          }
+        }
+        return ok;
+      })();
+      return proCloudSyncPromise;
     }
 
     function proScheduleCloudSync() {
       if (!appState.currentTestId || !authState.currentUser) return;
       proCloudDirty = true;
-      if (proCloudSyncTimer) clearTimeout(proCloudSyncTimer);
-      proCloudSyncTimer = setTimeout(async () => {
-        if (proCloudSyncing) { proScheduleCloudSync(); return; }
-        const testId = appState.currentTestId;
-        proCloudSyncing = true; proCloudDirty = false;
-        try {
-          await proCloudSync(testId);
-          autosaveIndicator.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i><span>クラウド保存済</span>';
-          autosaveIndicator.className = 'text-[10px] text-emerald-400 flex items-center space-x-1 ml-2';
-        } catch (err) {
-          console.error('クラウド保存エラー:', err);
-          autosaveIndicator.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i><span>クラウド保存失敗</span>';
-          autosaveIndicator.className = 'text-[10px] text-rose-400 flex items-center space-x-1 ml-2';
-        } finally {
-          proCloudSyncing = false;
-          if (proCloudDirty) proScheduleCloudSync();
+      if (!proCloudSyncing) proSetSaveIndicator('waiting');
+      // 既に予約済み・実行中ならタイマーを延ばさない。
+      // （串刺し採点の連打でデバウンスが永久に先送りされ、保存されない問題の対策）
+      if (proCloudSyncTimer || proCloudSyncing) return;
+      proCloudSyncTimer = setTimeout(() => {
+        proCloudSyncTimer = null;
+        proRunCloudSync();
+      }, PRO_SYNC_DELAY_MS);
+    }
+
+    // 未保存分を今すぐ保存し切る（テスト一覧へ戻る・テスト切替・サインアウト前）
+    async function proFlushCloudSync() {
+      if (proCloudSyncTimer) { clearTimeout(proCloudSyncTimer); proCloudSyncTimer = null; }
+      if (!proCloudDirty && !proCloudSyncing) return true;
+      proServerOverlayBegin();
+      try {
+        let ok = true;
+        // 実行中・未保存がなくなるまで回す（失敗したら打ち切って false）
+        while (proCloudSyncing || proCloudDirty) {
+          if (proCloudSyncTimer) { clearTimeout(proCloudSyncTimer); proCloudSyncTimer = null; }
+          ok = await proRunCloudSync({ foreground: true });
+          if (!ok) break;
         }
-      }, 2000);
+        return ok;
+      } finally {
+        proServerOverlayEnd();
+      }
     }
 
     // クラウドのstateを現行形式（dataUrl入り）へ展開
     async function proExpandState(testId, state) {
       const data = { meta: state.meta, s1: null, s2: null };
       if (state.s1) {
-        const pages = [];
-        for (const p of (state.s1.pages || [])) {
-          pages.push({ pageNum: p.pageNum, width: p.width, height: p.height,
-                       dataUrl: await proFetchImage(testId, p.fileId) });
-        }
+        const pages = await proMapLimit(state.s1.pages || [], PRO_UPLOAD_CONCURRENCY, async (p) => ({
+          pageNum: p.pageNum, width: p.width, height: p.height,
+          dataUrl: await proFetchImage(testId, p.fileId)
+        }));
         data.s1 = { pagesPerStudent: state.s1.pagesPerStudent, currentPage: state.s1.currentPage,
                     pages, boxes: state.s1.boxes || [], enableAspect: state.s1.enableAspect };
       }
@@ -1326,21 +1489,18 @@
           delete copy.modelAnswerFileId;
           return copy;
         };
-        const questions = [];
-        for (const q of (state.s2.questions || [])) questions.push(await expandQ(q));
-        const metaBoxes = [];
-        for (const q of (state.s2.metaBoxes || [])) metaBoxes.push(await expandQ(q));
-        const studentsSummary = [];
-        for (const std of (state.s2.studentsSummary || [])) {
-          const imgs = [];
-          for (const fid of (std.fullPageFileIds || [])) imgs.push(await proFetchImage(testId, fid));
-          studentsSummary.push({
+        const questions = await proMapLimit(state.s2.questions || [], PRO_UPLOAD_CONCURRENCY, expandQ);
+        const metaBoxes = await proMapLimit(state.s2.metaBoxes || [], PRO_UPLOAD_CONCURRENCY, expandQ);
+        const studentsSummary = await proMapLimit(state.s2.studentsSummary || [], 2, async (std) => {
+          const imgs = await proMapLimit(std.fullPageFileIds || [], PRO_UPLOAD_CONCURRENCY,
+            (fid) => proFetchImage(testId, fid));
+          return {
             studentNum: std.studentNum, name: std.name,
             scores1: std.scores1 || {}, scores2: std.scores2 || {},
             fullPageImages: imgs, annotations: std.annotations || [],
             pageOffsets: std.pageOffsets || {}, cropScales: std.cropScales || {}
-          });
-        }
+          };
+        });
         data.s2 = { pagesPerStudent: state.s2.pagesPerStudent, questions, metaBoxes,
                     isDoubleMode: state.s2.isDoubleMode, gridSize: state.s2.gridSize, studentsSummary };
       }
@@ -1353,15 +1513,6 @@
     const signinError = document.getElementById('signin-error');
     const currentUserDisplay = document.getElementById('current-user-display');
     const btnSubmitSignin = document.getElementById('btn-submit-signin');
-    const settingGasUrl = document.getElementById('setting-gas-url');
-
-    if (settingGasUrl) {
-      settingGasUrl.value = getGasUrl();
-      settingGasUrl.addEventListener('change', (e) => {
-        localStorage.setItem('d_saiten_pro_gas_url', e.target.value.trim());
-      });
-    }
-
     signinForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       signinError.classList.add('hidden');
@@ -1377,6 +1528,7 @@
 
       btnSubmitSignin.disabled = true;
       btnSubmitSignin.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i><span>ID確認中...</span>';
+      proServerOverlayBegin();
 
       try {
         const response = await fetch(gasUrl, {
@@ -1413,6 +1565,7 @@
         console.error("認証通信エラー:", err);
         showSigninError("認証サーバーへの接続に失敗しました。ネットワーク環境をご確認ください。");
       } finally {
+        proServerOverlayEnd();
         btnSubmitSignin.disabled = false;
         btnSubmitSignin.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i><span>サインインして開始</span>';
       }
@@ -1423,8 +1576,10 @@
       signinError.classList.remove('hidden');
     }
 
-    document.getElementById('btn-sign-out').addEventListener('click', () => {
+    document.getElementById('btn-sign-out').addEventListener('click', async () => {
       if (confirm('サインアウトしますか？')) {
+        const flushed = await proFlushCloudSync();
+        if (!flushed && !confirm('クラウド保存に失敗しています。このままサインアウトしますか？（未保存の変更が失われる可能性があります）')) return;
         sessionStorage.removeItem('d_saiten_auth_user');
         sessionStorage.removeItem('d_saiten_auth_pw');
         authState.currentUser = null;
@@ -1506,6 +1661,7 @@
       }
 
       const gasUrl = getGasUrl();
+      proServerOverlayBegin();
       btnSubmitChangePw.disabled = true;
       btnSubmitChangePw.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i><span>更新中...</span>';
 
@@ -1538,6 +1694,7 @@
         changePwError.textContent = 'サーバーとの通信に失敗しました。';
         changePwError.classList.remove('hidden');
       } finally {
+        proServerOverlayEnd();
         btnSubmitChangePw.disabled = false;
         btnSubmitChangePw.innerHTML = '<i class="fa-solid fa-check"></i><span>更新する</span>';
       }
@@ -1903,14 +2060,14 @@
       const scheduledTestMeta = appState.currentTestMeta;
 
       if (autoSaveTimeout) clearTimeout(autoSaveTimeout);
-      autosaveIndicator.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i><span>保存中...</span>';
-      autosaveIndicator.className = 'text-[10px] text-amber-400 flex items-center space-x-1 ml-2';
+      // クラウド同期はローカル保存の完了を待たず即予約する。
+      // （串刺し採点の連打で自動保存タイマーが延び続け、クラウドへ
+      //   一切保存されない問題の対策。同期開始時点の状態が保存される）
+      proScheduleCloudSync();
 
       autoSaveTimeout = setTimeout(async () => {
         if (appState.currentTestId !== scheduledTestId) {
-          // テスト切替済みのため保存を中止（インジケーターは通常表示に戻す）
-          autosaveIndicator.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i><span>自動保存済</span>';
-          autosaveIndicator.className = 'text-[10px] text-emerald-400 flex items-center space-x-1 ml-2';
+          // テスト切替済みのためローカル保存を中止（クラウド分は予約時に確定済み）
           return;
         }
         try {
@@ -1968,8 +2125,8 @@
           };
           store.put(saveData);
 
-          // 2. テスト一覧マスターの進捗・更新日時を同期
-          const metaList = await getTestsMetaList();
+          // 2. テスト一覧キャッシュの進捗・更新日時を同期（サーバー取得はしない）
+          const metaList = proLastMetaList;
           const idx = metaList.findIndex(m => m.id === scheduledTestId);
           if (idx !== -1) {
             metaList[idx].studentCount = stdCount;
@@ -1979,19 +2136,23 @@
             await saveTestsMetaList(metaList);
           }
 
-          autosaveIndicator.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i><span>自動保存済</span>';
-          autosaveIndicator.className = 'text-[10px] text-emerald-400 flex items-center space-x-1 ml-2';
-          proScheduleCloudSync(); // Pro: クラウドへ同期
+          // 保存表示はクラウド同期側（proSetSaveIndicator）が担当する
         } catch (err) {
-          console.error('自動保存エラー:', err);
-          autosaveIndicator.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i><span>保存失敗</span>';
-          autosaveIndicator.className = 'text-[10px] text-rose-400 flex items-center space-x-1 ml-2';
+          console.error('ローカルキャッシュ保存エラー:', err);
         }
       }, 600);
     }
 
     // --- 指定テストの読み込み・復元（Pro: クラウドから取得） ---
     async function loadTestSession(testId) {
+      // 別テストの未保存分があれば先に保存し切る（読み込みで上書き消失しないため）
+      if (appState.currentTestId && appState.currentTestId !== testId &&
+          (proCloudDirty || proCloudSyncing || proCloudSyncTimer)) {
+        const flushed = await proFlushCloudSync();
+        if (!flushed && !confirm('現在のテストのクラウド保存に失敗しています。このまま別のテストを開きますか？（未保存の変更が失われる可能性があります）')) {
+          return;
+        }
+      }
       showLoading('テストデータを読み込み中...', 'クラウドから用紙・答案データを取得しています...');
       if (autoSaveTimeout) { clearTimeout(autoSaveTimeout); autoSaveTimeout = null; }
       isRestoringSession = true;
@@ -2137,6 +2298,10 @@
     async function showPortal() {
       if (appState.currentTestId) {
         triggerAutoSave();
+        const flushed = await proFlushCloudSync();
+        if (!flushed && !confirm('クラウド保存に失敗しています。このままテスト一覧へ戻りますか？（未保存の変更が失われる可能性があります）')) {
+          return;
+        }
       }
 
       viewPortal.classList.remove('hidden');
@@ -6277,55 +6442,17 @@
       }
     });
 
-    // 共有 JSON 出力
-    document.getElementById('global-export-json-btn').onclick = () => {
-      if (appState.s1.boxes.length === 0) { alert('保存する枠がありません。'); return; }
-      showLoading('JSONファイルを生成中...');
+    // 保存失敗表示のクリックで再試行
+    autosaveIndicator.addEventListener('click', () => {
+      if (proCloudDirty && !proCloudSyncing) proFlushCloudSync();
+    });
 
-      setTimeout(() => {
-        try {
-          const exportData = {
-            version: "1.0.0",
-            appName: "でじたる採点くんPro",
-            createdAt: new Date().toISOString(),
-            pagesPerStudent: appState.s1.pagesPerStudent,
-            pagesMeta: appState.s1.pages.map(p => ({ pageNum: p.pageNum, width: p.width, height: p.height })),
-            items: appState.s1.boxes
-          };
-
-          const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `marking_template_${new Date().toISOString().slice(0, 10)}.json`;
-          a.click();
-          URL.revokeObjectURL(url);
-        } catch (err) { alert('JSON出力エラー: ' + err.message); }
-        finally { hideLoading(); }
-      }, 50);
-    };
-
-    document.getElementById('global-import-json-input').addEventListener('change', (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        try {
-          const json = JSON.parse(ev.target.result);
-          if (!json.items || !Array.isArray(json.items)) throw new Error('JSON形式が不正です。');
-
-          appState.s1.boxes = json.items;
-          if (json.pagesPerStudent) appState.s1.pagesPerStudent = json.pagesPerStudent;
-
-          s1RenderBoxes();
-          s1UpdateSidebar();
-          triggerAutoSave();
-          alert(`JSONから ${json.items.length} 件の枠データを読み込みました！`);
-        } catch (err) { alert('JSON読込エラー: ' + err.message); }
-        finally { e.target.value = ''; }
-      };
-      reader.readAsText(file);
+    // 未保存の変更がある状態でタブを閉じようとしたら警告
+    window.addEventListener('beforeunload', (e) => {
+      if (proCloudDirty || proCloudSyncing || proCloudSyncTimer) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
     });
 
     // 起動時のセッション確認とモード初期適用
@@ -6339,7 +6466,7 @@
   <div id="pro-manual-modal" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl">
       <div class="flex items-center justify-between px-5 py-3 border-b border-slate-800">
-        <h3 class="font-bold text-white text-sm"><i class="fa-solid fa-book-open mr-2 text-indigo-400"></i>でじたる採点くんPro マニュアル（Ver 1.0.0）</h3>
+        <h3 class="font-bold text-white text-sm"><i class="fa-solid fa-book-open mr-2 text-indigo-400"></i>でじたる採点くんPro マニュアル（Ver 1.0.1）</h3>
         <button type="button" id="btn-close-pro-manual" class="text-slate-400 hover:text-white px-2 py-1"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="overflow-y-auto px-5 py-4 text-xs leading-relaxed text-slate-300 space-y-3">
@@ -6347,7 +6474,7 @@
         <h4 class="font-bold text-white">1. テストを作成する</h4>
         <p>テスト一覧で「新しいテストを作成」から考査名・クラス・科目を登録します。考査ごとにDriveフォルダが作られ、画像と設定がまとめて保存されます。カードには進捗と容量が表示されます。</p>
         <h4 class="font-bold text-white">2. Step1 模範解答・枠設定</h4>
-        <p>模範解答PDFを読み込み、設問枠を引き、配点・観点・ルーブリックを設定します。変更は自動でクラウドへ保存されます（右上の表示が「クラウド保存済」になれば完了）。</p>
+        <p>模範解答PDFを読み込み、設問枠を引き、配点・観点・ルーブリックを設定します。変更は自動でクラウドへ保存されます（上部の表示が「クラウド保存済＋時刻」になれば完了。テスト一覧へ戻る際も保存し切ってから戻ります）。</p>
         <h4 class="font-bold text-white">3. 答案を取り込む</h4>
         <p>Step2で答案PDF（裏表連続スキャン）を読み込むと、生徒ごとにページ画像がクラウドへアップロードされます。出席番号・氏名の対応を確認してください。</p>
         <h4 class="font-bold text-white">4. Step2 採点する</h4>
