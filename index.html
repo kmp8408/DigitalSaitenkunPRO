@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>でじたる採点くんPro Ver 1.0.1</title>
+  <title>でじたる採点くんPro Ver 1.0.2</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
@@ -111,7 +111,7 @@
         <i class="fa-solid fa-pen-ruler text-xs"></i>
       </div>
       <span class="font-bold text-sm tracking-wide text-white">でじたる採点くんPro</span>
-      <span class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-mono">Ver 1.0.1</span>
+      <span class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-mono">Ver 1.0.2</span>
       <span id="autosave-indicator" class="text-[10px] text-emerald-400 flex items-center space-x-1 ml-2">
         <i class="fa-solid fa-cloud-arrow-up"></i><span>クラウド保存済</span>
       </span>
@@ -1105,9 +1105,24 @@
     // 引っ越し時は PRO_CONFIG.GAS_URL だけ差し替える
     const PRO_CONFIG = {
       GAS_URL: 'https://script.google.com/macros/s/AKfycbxFY0WvTUPNEj1BRyPOXQs9Rk9HpCU54Gdzmh5S50pi1Go1jX3YaJUCFUYF9kKzaatqmA/exec',
-      APP_VERSION: '1.0.1'
+      APP_VERSION: '1.0.2'
     };
-    let proLastMetaList = [];
+    // テスト一覧は前回分を即表示し、裏で最新化する（体感速度対策）
+    let proLastMetaList = (() => {
+      try {
+        const raw = (typeof localStorage !== 'undefined') && localStorage.getItem('pro_meta_list_cache');
+        const list = raw ? JSON.parse(raw) : [];
+        return Array.isArray(list) ? list : [];
+      } catch (e) { return []; }
+    })();
+    function proCacheMetaList(list) {
+      proLastMetaList = list || [];
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('pro_meta_list_cache', JSON.stringify(proLastMetaList));
+        }
+      } catch (e) {}
+    }
     let proCloudSyncTimer = null;
     let proCloudSyncing = false;
     let proCloudDirty = false;
@@ -1116,6 +1131,10 @@
     let proLastSavedAt = null;
     const PRO_SYNC_DELAY_MS = 1000; // 最初の変更からこの時間で同期開始（連打で延ばさない）
     const PRO_UPLOAD_CONCURRENCY = 4; // 画像アップロード・取得の同時実行数
+    const PRO_IMAGE_BATCH_SIZE = 8; // getImages 1リクエストあたりの画像数
+    const PRO_UPLOAD_BATCH_SIZE = 5; // uploadImages 1リクエストあたりの画像数
+    const proImageMemCache = new Map(); // fileId -> dataUrl（同一セッション内の再取得防止）
+    const proUploadedByDataUrl = new Map(); // dataUrl -> fileId（保存のたびの再ハッシュ・再確認防止）
 
     // --- サーバーアクセス中オーバーレイ（250ms以上かかる通信でのみ表示・操作ブロック） ---
     let proServerAccessCount = 0;
@@ -1260,13 +1279,19 @@
     // dataUrlをアップロードしてfileIdを返す（同一画像は再送しない）
     async function proUploadImage(testId, kind, fileName, dataUrl, opts) {
       if (!dataUrl) return null;
+      if (proUploadedByDataUrl.has(dataUrl)) return proUploadedByDataUrl.get(dataUrl);
       const hash = await proHashDataUrl(dataUrl);
       const cached = await proIdbGet('pro_imgmap_' + testId + '_' + hash);
-      if (cached && cached.fileId) return cached.fileId;
+      if (cached && cached.fileId) {
+        proUploadedByDataUrl.set(dataUrl, cached.fileId);
+        return cached.fileId;
+      }
       const base64 = dataUrl.split(',')[1] || '';
       const mime = (dataUrl.match(/^data:([^;]+);/) || [])[1] || 'image/jpeg';
       const res = await proApi('uploadImage', { testId, kind, fileName, mimeType: mime, base64 },
         { background: !(opts && opts.foreground) });
+      proUploadedByDataUrl.set(dataUrl, res.fileId);
+      proImageMemCache.set(res.fileId, dataUrl);
       await proIdbPut({ key: 'pro_imgmap_' + testId + '_' + hash, fileId: res.fileId });
       await proIdbPut({ key: 'pro_img_' + res.fileId, dataUrl });
       return res.fileId;
@@ -1274,13 +1299,125 @@
 
     async function proFetchImage(testId, fileId) {
       if (!fileId) return null;
+      if (proImageMemCache.has(fileId)) return proImageMemCache.get(fileId);
       const cached = await proIdbGet('pro_img_' + fileId);
-      if (cached && cached.dataUrl) return cached.dataUrl;
+      if (cached && cached.dataUrl) {
+        proImageMemCache.set(fileId, cached.dataUrl);
+        return cached.dataUrl;
+      }
       // 読み込み画面（showLoading）で表示するため背景通信扱い
       const res = await proApi('getImage', { testId, fileId }, { background: true });
       const dataUrl = 'data:' + (res.mimeType || 'image/jpeg') + ';base64,' + res.base64;
+      proImageMemCache.set(fileId, dataUrl);
       await proIdbPut({ key: 'pro_img_' + fileId, dataUrl });
       return dataUrl;
+    }
+
+    // 画像をまとめて取得する。1枚ずつだと画像ごとにGASの認証・シート走査・
+    // リダイレクト往復が繰り返され、40人×2頁で30秒超になるため。
+    // 旧GAS（getImages未対応）では1枚ずつ取得へ自動フォールバックする。
+    async function proPrefetchImages(testId, fileIds) {
+      const unique = Array.from(new Set((fileIds || []).filter(Boolean)));
+      const missing = [];
+      await proMapLimit(unique, 8, async (fileId) => {
+        if (proImageMemCache.has(fileId)) return;
+        const cached = await proIdbGet('pro_img_' + fileId);
+        if (cached && cached.dataUrl) proImageMemCache.set(fileId, cached.dataUrl);
+        else missing.push(fileId);
+      });
+      if (missing.length === 0) return;
+      const chunks = [];
+      for (let i = 0; i < missing.length; i += PRO_IMAGE_BATCH_SIZE) {
+        chunks.push(missing.slice(i, i + PRO_IMAGE_BATCH_SIZE));
+      }
+      await proMapLimit(chunks, 3, async (chunk) => {
+        let images = null;
+        try {
+          const res = await proApi('getImages', { testId, fileIds: chunk }, { background: true });
+          if (Array.isArray(res.images)) images = res.images;
+        } catch (err) {
+          if (!/不明なアクション/.test(String(err && err.message || err))) throw err;
+        }
+        if (!images) { // 旧GAS向けフォールバック
+          await proMapLimit(chunk, PRO_UPLOAD_CONCURRENCY, (fid) => proFetchImage(testId, fid));
+          return;
+        }
+        const puts = [];
+        images.forEach((img) => {
+          if (!img || !img.fileId || !img.base64) return;
+          const dataUrl = 'data:' + (img.mimeType || 'image/jpeg') + ';base64,' + img.base64;
+          proImageMemCache.set(img.fileId, dataUrl);
+          puts.push(proIdbPut({ key: 'pro_img_' + img.fileId, dataUrl }));
+        });
+        await Promise.all(puts);
+      });
+    }
+
+    // 画像アップロードをまとめて送る。jobs: [{kind, fileName, dataUrl, assign(fileId)}]
+    // 旧GAS（uploadImages未対応）では1枚ずつ送信へ自動フォールバックする。
+    async function proUploadJobs(testId, jobs, opts) {
+      const byDataUrl = new Map();
+      (jobs || []).forEach((job) => {
+        if (!job.dataUrl) { job.assign(null); return; }
+        if (!byDataUrl.has(job.dataUrl)) byDataUrl.set(job.dataUrl, Object.assign({}, job, { assigns: [] }));
+        byDataUrl.get(job.dataUrl).assigns.push(job.assign);
+      });
+      const toUpload = [];
+      await proMapLimit(Array.from(byDataUrl.values()), 8, async (job) => {
+        if (proUploadedByDataUrl.has(job.dataUrl)) {
+          const fid = proUploadedByDataUrl.get(job.dataUrl);
+          job.assigns.forEach((a) => a(fid));
+          return;
+        }
+        job.hash = await proHashDataUrl(job.dataUrl);
+        const cached = await proIdbGet('pro_imgmap_' + testId + '_' + job.hash);
+        if (cached && cached.fileId) {
+          proUploadedByDataUrl.set(job.dataUrl, cached.fileId);
+          job.assigns.forEach((a) => a(cached.fileId));
+          return;
+        }
+        toUpload.push(job);
+      });
+      if (toUpload.length === 0) return;
+      const chunks = [];
+      for (let i = 0; i < toUpload.length; i += PRO_UPLOAD_BATCH_SIZE) {
+        chunks.push(toUpload.slice(i, i + PRO_UPLOAD_BATCH_SIZE));
+      }
+      const background = !(opts && opts.foreground);
+      await proMapLimit(chunks, 2, async (chunk) => {
+        let results = null;
+        try {
+          const res = await proApi('uploadImages', {
+            testId,
+            images: chunk.map((job) => ({
+              kind: job.kind, fileName: job.fileName,
+              mimeType: (job.dataUrl.match(/^data:([^;]+);/) || [])[1] || 'image/jpeg',
+              base64: job.dataUrl.split(',')[1] || ''
+            }))
+          }, { background });
+          if (Array.isArray(res.images) && res.images.length === chunk.length) results = res.images;
+        } catch (err) {
+          if (!/不明なアクション/.test(String(err && err.message || err))) throw err;
+        }
+        if (!results) { // 旧GAS向けフォールバック
+          await proMapLimit(chunk, PRO_UPLOAD_CONCURRENCY, async (job) => {
+            const fid = await proUploadImage(testId, job.kind, job.fileName, job.dataUrl, opts);
+            job.assigns.forEach((a) => a(fid));
+          });
+          return;
+        }
+        const puts = [];
+        chunk.forEach((job, i) => {
+          const fid = results[i] && results[i].fileId;
+          if (!fid) throw new Error('画像アップロードに失敗しました: ' + job.fileName);
+          proUploadedByDataUrl.set(job.dataUrl, fid);
+          proImageMemCache.set(fid, job.dataUrl);
+          job.assigns.forEach((a) => a(fid));
+          puts.push(proIdbPut({ key: 'pro_imgmap_' + testId + '_' + job.hash, fileId: fid }));
+          puts.push(proIdbPut({ key: 'pro_img_' + fid, dataUrl: job.dataUrl }));
+        });
+        await Promise.all(puts);
+      });
     }
 
     function proJsonClone(v) {
@@ -1320,16 +1457,15 @@
     }
 
     // スナップショットをクラウド形式（画像はfileId参照）へ変換して保存
-    // 画像アップロードは全体で同時4件まで（GAS側の排他待ちで詰まらない範囲）
+    // 画像は uploadImages でまとめて送る（1枚ごとのGAS往復を排除）
     async function proCloudSync(testId, snapshot, opts) {
       const snap = snapshot || proBuildCloudSnapshot();
       const meta = snap.meta || { id: testId };
-      const tasks = [];
+      const jobs = [];
       const pages = snap.s1.pages.map(p => {
         const out = { pageNum: p.pageNum, fileId: null, width: p.width, height: p.height };
-        tasks.push(async () => {
-          out.fileId = await proUploadImage(testId, 'model', 'model_p' + p.pageNum + '.jpg', p.dataUrl, opts);
-        });
+        jobs.push({ kind: 'model', fileName: 'model_p' + p.pageNum + '.jpg', dataUrl: p.dataUrl,
+                    assign: (fid) => { out.fileId = fid; } });
         return out;
       });
       const boxOut = (q) => {
@@ -1337,10 +1473,8 @@
         delete copy.modelAnswerImage;
         copy.modelAnswerFileId = null;
         if (q.modelAnswerImage) {
-          tasks.push(async () => {
-            copy.modelAnswerFileId = await proUploadImage(
-              testId, 'model', 'crop_' + q.id + '.jpg', q.modelAnswerImage, opts);
-          });
+          jobs.push({ kind: 'model', fileName: 'crop_' + q.id + '.jpg', dataUrl: q.modelAnswerImage,
+                      assign: (fid) => { copy.modelAnswerFileId = fid; } });
         }
         return copy;
       };
@@ -1349,10 +1483,9 @@
       const studentsSummary = snap.s2.students.map((std, i) => {
         const fileIds = new Array((std.fullPageImages || []).length).fill(null);
         (std.fullPageImages || []).forEach((img, j) => {
-          tasks.push(async () => {
-            fileIds[j] = await proUploadImage(testId, 'answers',
-              'ans_' + String(i + 1).padStart(3, '0') + '_p' + (j + 1) + '.jpg', img, opts);
-          });
+          jobs.push({ kind: 'answers',
+                      fileName: 'ans_' + String(i + 1).padStart(3, '0') + '_p' + (j + 1) + '.jpg',
+                      dataUrl: img, assign: (fid) => { fileIds[j] = fid; } });
         });
         return {
           studentNum: std.studentNum, name: std.name,
@@ -1363,7 +1496,7 @@
           cropScales: std.cropScales || {}
         };
       });
-      await proMapLimit(tasks, PRO_UPLOAD_CONCURRENCY, (t) => t());
+      await proUploadJobs(testId, jobs, opts);
       const state = {
         meta,
         s1: {
@@ -1473,6 +1606,16 @@
     // クラウドのstateを現行形式（dataUrl入り）へ展開
     async function proExpandState(testId, state) {
       const data = { meta: state.meta, s1: null, s2: null };
+      // 全画像を先にまとめて取得（以降の proFetchImage はメモリ／IDBヒット）
+      const allFileIds = [];
+      if (state.s1) (state.s1.pages || []).forEach(p => allFileIds.push(p.fileId));
+      if (state.s2) {
+        (state.s2.questions || []).forEach(q => allFileIds.push(q.modelAnswerFileId));
+        (state.s2.metaBoxes || []).forEach(q => allFileIds.push(q.modelAnswerFileId));
+        (state.s2.studentsSummary || []).forEach(std =>
+          (std.fullPageFileIds || []).forEach(fid => allFileIds.push(fid)));
+      }
+      await proPrefetchImages(testId, allFileIds);
       if (state.s1) {
         const pages = await proMapLimit(state.s1.pages || [], PRO_UPLOAD_CONCURRENCY, async (p) => ({
           pageNum: p.pageNum, width: p.width, height: p.height,
@@ -2029,13 +2172,13 @@
       // Pro: サーバーのテスト一覧が正（所有＋共有、容量付き）
       try {
         const res = await proApi('listTests', {});
-        proLastMetaList = (res.tests || []).map(t => ({
+        proCacheMetaList((res.tests || []).map(t => ({
           id: t.id, name: t.name, class: t.class || '', subject: t.subject || '',
           studentCount: t.studentCount || 0, questionCount: t.questionCount || 0,
           progress: t.progress || 0, createdAt: t.createdAt, updatedAt: t.updatedAt,
           capacityBytes: t.capacityBytes || 0, ownerName: t.ownerName || '',
           isOwner: !!t.isOwner, role: t.role || ''
-        }));
+        })));
         return proLastMetaList;
       } catch (err) {
         console.error('テスト一覧取得エラー:', err);
@@ -2045,7 +2188,7 @@
 
     async function saveTestsMetaList(list) {
       // Pro: 一覧はサーバー管理のためローカル保存はキャッシュのみ
-      proLastMetaList = list;
+      proCacheMetaList(list);
     }
 
     // --- テスト詳細データの保存（自動保存） ---
@@ -2342,7 +2485,13 @@
 
     // ポータル一覧カードの動的描画（編集ボタン追加）
     async function renderPortalTests() {
+      // 前回の一覧を即表示し、サーバー取得後に描き直す（待ち時間の体感対策）
+      if (proLastMetaList.length > 0) renderPortalTestCards(proLastMetaList.slice());
       const metaList = await getTestsMetaList();
+      renderPortalTestCards(metaList);
+    }
+
+    function renderPortalTestCards(metaList) {
       portalTestGrid.innerHTML = '';
 
       if (metaList.length === 0) {
@@ -2487,7 +2636,7 @@
       const testClass = document.getElementById('new-test-class').value.trim();
       const subject = document.getElementById('new-test-subject').value.trim();
 
-      const metaList = await getTestsMetaList();
+      const metaList = proLastMetaList.length > 0 ? proLastMetaList : await getTestsMetaList();
 
       // 空欄の場合は test001, test002 ... を自動採番
       if (!name) {
@@ -6466,7 +6615,7 @@
   <div id="pro-manual-modal" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl">
       <div class="flex items-center justify-between px-5 py-3 border-b border-slate-800">
-        <h3 class="font-bold text-white text-sm"><i class="fa-solid fa-book-open mr-2 text-indigo-400"></i>でじたる採点くんPro マニュアル（Ver 1.0.1）</h3>
+        <h3 class="font-bold text-white text-sm"><i class="fa-solid fa-book-open mr-2 text-indigo-400"></i>でじたる採点くんPro マニュアル（Ver 1.0.2）</h3>
         <button type="button" id="btn-close-pro-manual" class="text-slate-400 hover:text-white px-2 py-1"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="overflow-y-auto px-5 py-4 text-xs leading-relaxed text-slate-300 space-y-3">
