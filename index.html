@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>でじたる採点くんPro Ver 1.0.4</title>
+  <title>でじたる採点くんPro Ver 1.1.0</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
@@ -111,7 +111,7 @@
         <i class="fa-solid fa-pen-ruler text-xs"></i>
       </div>
       <span class="font-bold text-sm tracking-wide text-white">でじたる採点くんPro</span>
-      <span class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-mono">Ver 1.0.4</span>
+      <span class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-mono">Ver 1.1.0</span>
       <span id="autosave-indicator" class="text-[10px] text-emerald-400 flex items-center space-x-1 ml-2">
         <i class="fa-solid fa-cloud-arrow-up"></i><span>クラウド保存済</span>
       </span>
@@ -187,6 +187,11 @@
         </div>
 
         <div class="flex items-center space-x-3">
+          <button type="button" id="btn-restore-archive" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-700 transition flex items-center space-x-2" title="アーカイブzipを選んで新規テストとして復元します">
+            <i class="fa-solid fa-box-open"></i>
+            <span>アーカイブから復元</span>
+          </button>
+          <input type="file" id="archive-restore-input" accept=".zip,application/zip" class="hidden">
           <button type="button" id="btn-open-create-test" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl shadow-lg shadow-indigo-600/30 transition flex items-center space-x-2">
             <i class="fa-solid fa-plus"></i>
             <span>新しいテストを作成</span>
@@ -1083,7 +1088,8 @@
           <i class="fa-solid fa-pen-ruler text-2xl"></i>
         </div>
         <h2 class="text-lg font-bold text-white tracking-wide">でじたる採点くんPro</h2>
-        <p class="text-xs text-slate-400 mt-1">教員アカウント サインイン</p>
+        <p class="mt-1.5"><span class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-mono">Ver 1.1.0</span></p>
+        <p class="text-xs text-slate-400 mt-1.5">教員アカウント サインイン</p>
       </div>
 
       <form id="signin-form" class="p-6 space-y-4 text-xs">
@@ -1127,7 +1133,7 @@
     // 引っ越し時は PRO_CONFIG.GAS_URL だけ差し替える
     const PRO_CONFIG = {
       GAS_URL: 'https://script.google.com/macros/s/AKfycbxFY0WvTUPNEj1BRyPOXQs9Rk9HpCU54Gdzmh5S50pi1Go1jX3YaJUCFUYF9kKzaatqmA/exec',
-      APP_VERSION: '1.0.4'
+      APP_VERSION: '1.1.0'
     };
     // テスト一覧は前回分を即表示し、裏で最新化する（体感速度対策）
     let proLastMetaList = (() => {
@@ -1939,7 +1945,6 @@
       return proFillImagesLazy(testId, data, opts);
     }
 
-
     // --- 認証（サインイン／セッション復元／パスワード変更） ---
     // ※ v1.0.3で認証UI一式が欠落しサインイン不能になったため v1.0.4 で復旧。
     //    再発防止に中核ロジックはここ（pro_module）に置きテスト対象にする。
@@ -1996,6 +2001,422 @@
       const res = await proApi('changePassword', { newPassword: newPassword });
       authState.password = newPassword;
       return res;
+    }
+
+    // --- アーカイブ（zip退避・復元） ---
+    // テスト一式（manifest.json＋state.json＋参照画像）を無圧縮zip（store）で
+    // ブラウザ内生成する。JPEGは元々圧縮済みのため無圧縮で十分で、外部ライブラリ不要。
+    // zipはBlob部品の配列で組み立て、全体を1つの巨大バッファにコピーしない。
+    // 復元は新規テストとして再登録し、state内のfileIdを新しいIDへ張り替える。
+    const PRO_ARCHIVE_FORMAT = 'saitenkun-pro-archive';
+    const PRO_ARCHIVE_FORMAT_VERSION = 1;
+
+    const PRO_CRC32_TABLE = (() => {
+      const table = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+        table[n] = c >>> 0;
+      }
+      return table;
+    })();
+    function proCrc32(bytes) {
+      let crc = 0xFFFFFFFF;
+      for (let i = 0; i < bytes.length; i++) {
+        crc = PRO_CRC32_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+      }
+      return (crc ^ 0xFFFFFFFF) >>> 0;
+    }
+    function proBase64ToBytes(base64) {
+      const bin = atob(String(base64 || ''));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    }
+    function proBytesToBase64(bytes) {
+      let bin = '';
+      const CHUNK = 0x8000;
+      for (let i = 0; i < bytes.length; i += CHUNK) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+      }
+      return btoa(bin);
+    }
+    function proSanitizeArchiveFileName(name) {
+      const cleaned = String(name || '')
+        .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_')
+        .replace(/\s+/g, ' ').trim().slice(0, 80);
+      return cleaned || 'テスト';
+    }
+    function proDosDateTime(date) {
+      const d = (date instanceof Date && !isNaN(date.getTime())) ? date : new Date();
+      const year = Math.max(1980, Math.min(2107, d.getFullYear()));
+      return {
+        time: ((d.getHours() & 31) << 11) | ((d.getMinutes() & 63) << 5) | ((Math.floor(d.getSeconds() / 2)) & 31),
+        date: (((year - 1980) & 127) << 9) | (((d.getMonth() + 1) & 15) << 5) | (d.getDate() & 31)
+      };
+    }
+    // entries: [{name, data:Uint8Array}] → Blob部品配列（new Blob(parts) でzipになる）
+    function proZipStoreParts(entries, date) {
+      const encoder = new TextEncoder();
+      const dt = proDosDateTime(date);
+      const parts = [];
+      const centrals = [];
+      let offset = 0;
+      (entries || []).forEach((entry) => {
+        const nameBytes = encoder.encode(entry.name);
+        const data = entry.data instanceof Uint8Array ? entry.data : new Uint8Array(entry.data || []);
+        if (data.length > 0xFFFFFFFF || offset > 0xFFFFFFFF) {
+          throw new Error('アーカイブが大きすぎます（4GB超は未対応）');
+        }
+        const crc = proCrc32(data);
+        const local = new DataView(new ArrayBuffer(30));
+        local.setUint32(0, 0x04034b50, true);
+        local.setUint16(4, 20, true);          // version needed
+        local.setUint16(6, 0x0800, true);      // UTF-8ファイル名
+        local.setUint16(8, 0, true);           // store（無圧縮）
+        local.setUint16(10, dt.time, true);
+        local.setUint16(12, dt.date, true);
+        local.setUint32(14, crc, true);
+        local.setUint32(18, data.length, true);
+        local.setUint32(22, data.length, true);
+        local.setUint16(26, nameBytes.length, true);
+        local.setUint16(28, 0, true);
+        parts.push(new Uint8Array(local.buffer), nameBytes, data);
+        centrals.push({ nameBytes, crc, size: data.length, offset });
+        offset += 30 + nameBytes.length + data.length;
+      });
+      const centralStart = offset;
+      centrals.forEach((c) => {
+        const central = new DataView(new ArrayBuffer(46));
+        central.setUint32(0, 0x02014b50, true);
+        central.setUint16(4, 20, true);        // version made by
+        central.setUint16(6, 20, true);        // version needed
+        central.setUint16(8, 0x0800, true);
+        central.setUint16(10, 0, true);
+        central.setUint16(12, dt.time, true);
+        central.setUint16(14, dt.date, true);
+        central.setUint32(16, c.crc, true);
+        central.setUint32(20, c.size, true);
+        central.setUint32(24, c.size, true);
+        central.setUint16(28, c.nameBytes.length, true);
+        central.setUint32(42, c.offset, true);
+        parts.push(new Uint8Array(central.buffer), c.nameBytes);
+        offset += 46 + c.nameBytes.length;
+      });
+      const eocd = new DataView(new ArrayBuffer(22));
+      eocd.setUint32(0, 0x06054b50, true);
+      eocd.setUint16(8, centrals.length, true);
+      eocd.setUint16(10, centrals.length, true);
+      eocd.setUint32(12, offset - centralStart, true);
+      eocd.setUint32(16, centralStart, true);
+      parts.push(new Uint8Array(eocd.buffer));
+      return parts;
+    }
+    function proZipConcat(parts) {
+      const total = parts.reduce((sum, p) => sum + p.length, 0);
+      const out = new Uint8Array(total);
+      let pos = 0;
+      parts.forEach((p) => { out.set(p, pos); pos += p.length; });
+      return out;
+    }
+    // zip（Blob）を読み、エントリ名→{extract()} のMapを返す。
+    // 全体をメモリに載せず、必要な範囲だけ slice で読む。
+    async function proReadZipEntries(blob) {
+      if (!blob || typeof blob.slice !== 'function' || !blob.size) {
+        throw new Error('zipファイルが空か、読み取れません');
+      }
+      const readRange = async (start, end) =>
+        new Uint8Array(await blob.slice(start, end).arrayBuffer());
+      const tailSize = Math.min(blob.size, 65557);
+      const tail = await readRange(blob.size - tailSize, blob.size);
+      const tailView = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
+      let eocdPos = -1;
+      for (let i = tail.length - 22; i >= 0; i--) {
+        if (tailView.getUint32(i, true) === 0x06054b50) { eocdPos = i; break; }
+      }
+      if (eocdPos < 0) throw new Error('zipファイルとして読み取れません（終端レコードがありません）');
+      const entryCount = tailView.getUint16(eocdPos + 10, true);
+      const centralSize = tailView.getUint32(eocdPos + 12, true);
+      const centralStart = tailView.getUint32(eocdPos + 16, true);
+      if (entryCount === 0xFFFF || centralStart === 0xFFFFFFFF) {
+        throw new Error('ZIP64形式のアーカイブには未対応です');
+      }
+      const central = await readRange(centralStart, centralStart + centralSize);
+      const view = new DataView(central.buffer, central.byteOffset, central.byteLength);
+      const decoder = new TextDecoder('utf-8');
+      const entries = new Map();
+      let pos = 0;
+      for (let n = 0; n < entryCount; n++) {
+        if (pos + 46 > central.length || view.getUint32(pos, true) !== 0x02014b50) {
+          throw new Error('zipの目次が壊れています');
+        }
+        const method = view.getUint16(pos + 10, true);
+        const crc = view.getUint32(pos + 16, true);
+        const compSize = view.getUint32(pos + 20, true);
+        const uncompSize = view.getUint32(pos + 24, true);
+        const nameLen = view.getUint16(pos + 28, true);
+        const extraLen = view.getUint16(pos + 30, true);
+        const commentLen = view.getUint16(pos + 32, true);
+        const localOffset = view.getUint32(pos + 42, true);
+        const name = decoder.decode(central.subarray(pos + 46, pos + 46 + nameLen));
+        entries.set(name, { name, method, crc, compSize, uncompSize, localOffset });
+        pos += 46 + nameLen + extraLen + commentLen;
+      }
+      const extract = async (entry) => {
+        const header = await readRange(entry.localOffset, entry.localOffset + 30);
+        const hv = new DataView(header.buffer, header.byteOffset, header.byteLength);
+        if (hv.getUint32(0, true) !== 0x04034b50) throw new Error('zip内のファイル位置が壊れています: ' + entry.name);
+        const nameLen = hv.getUint16(26, true);
+        const extraLen = hv.getUint16(28, true);
+        const dataStart = entry.localOffset + 30 + nameLen + extraLen;
+        const comp = await readRange(dataStart, dataStart + entry.compSize);
+        let data;
+        if (entry.method === 0) {
+          data = comp;
+        } else if (entry.method === 8 && typeof DecompressionStream !== 'undefined') {
+          const stream = new Blob([comp]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+          data = new Uint8Array(await new Response(stream).arrayBuffer());
+        } else {
+          throw new Error('未対応のzip圧縮方式です: ' + entry.name);
+        }
+        if (data.length !== entry.uncompSize || proCrc32(data) !== entry.crc) {
+          throw new Error('zip内のファイルが壊れています（チェックサム不一致）: ' + entry.name);
+        }
+        return data;
+      };
+      entries.forEach((entry) => { entry.extract = () => extract(entry); });
+      return entries;
+    }
+    // stateが参照する画像を種別付きで集める（重複排除）
+    function proCollectArchiveImages(state) {
+      const seen = new Map();
+      const add = (fileId, kind) => { if (fileId && !seen.has(fileId)) seen.set(fileId, { fileId, kind }); };
+      if (state && state.s1) (state.s1.pages || []).forEach(p => add(p && p.fileId, 'model'));
+      if (state && state.s2) {
+        (state.s2.questions || []).forEach(q => add(q && q.modelAnswerFileId, 'model'));
+        (state.s2.metaBoxes || []).forEach(q => add(q && q.modelAnswerFileId, 'model'));
+        (state.s2.studentsSummary || []).forEach(std =>
+          (std.fullPageFileIds || []).forEach(fid => add(fid, 'answers')));
+      }
+      return Array.from(seen.values());
+    }
+    function proArchiveImagePath(kind, fileId, mimeType) {
+      const ext = mimeType === 'image/png' ? '.png'
+        : mimeType === 'image/webp' ? '.webp'
+        : mimeType === 'image/gif' ? '.gif' : '.jpg';
+      return 'images/' + kind + '/' + proSanitizeArchiveFileName(fileId) + ext;
+    }
+    // テスト一式をzip化する。戻り値 {blob, parts, fileName, manifest, imageCount, totalBytes}
+    // 失敗時は例外（呼び出し側はDriveを消さないこと）。
+    async function proBuildArchive(testMeta, opts) {
+      const onProgress = (opts && opts.onProgress) || (() => {});
+      const testId = testMeta && (testMeta.id || testMeta.testId);
+      if (!testId) throw new Error('テストIDがありません');
+      onProgress('state', 0, 1, '採点データを取得しています…');
+      const res = await proApi('getState', { testId }, { background: true });
+      if (!res.state) throw new Error('保存済みデータがありません（先に一度開いて保存してください）');
+      const state = res.state;
+      const test = res.test || testMeta;
+      const imageRefs = proCollectArchiveImages(state);
+      const fetched = new Map(); // fileId -> {bytes, mimeType, fileName}
+      let done = 0;
+      onProgress('images', 0, imageRefs.length, '画像を取得しています… 0/' + imageRefs.length + '枚');
+      const chunks = [];
+      for (let i = 0; i < imageRefs.length; i += PRO_IMAGE_BATCH_SIZE) {
+        chunks.push(imageRefs.slice(i, i + PRO_IMAGE_BATCH_SIZE));
+      }
+      await proMapLimit(chunks, 2, async (chunk) => {
+        const r = await proApi('getImages',
+          { testId, fileIds: chunk.map(x => x.fileId) }, { background: true });
+        const byId = {};
+        (r.images || []).forEach(img => { if (img && img.fileId) byId[img.fileId] = img; });
+        chunk.forEach((ref) => {
+          const img = byId[ref.fileId];
+          if (!img || img.error || !img.base64) {
+            throw new Error('画像を取得できませんでした（' + ref.fileId + '）。アーカイブを中止します');
+          }
+          fetched.set(ref.fileId, {
+            bytes: proBase64ToBytes(img.base64),
+            mimeType: img.mimeType || 'image/jpeg',
+            fileName: img.fileName || ''
+          });
+        });
+        done += chunk.length;
+        onProgress('images', done, imageRefs.length,
+          '画像を取得しています… ' + done + '/' + imageRefs.length + '枚');
+      });
+      const manifest = {
+        format: PRO_ARCHIVE_FORMAT,
+        formatVersion: PRO_ARCHIVE_FORMAT_VERSION,
+        appVersion: PRO_CONFIG.APP_VERSION,
+        archivedAt: new Date().toISOString(),
+        test: {
+          id: testId,
+          name: test.name || testMeta.name || '',
+          class: test.class || test.className || testMeta.class || '',
+          subject: test.subject || testMeta.subject || '',
+          ownerId: test.ownerId || '', ownerName: test.ownerName || '',
+          createdAt: test.createdAt || '', updatedAt: test.updatedAt || '',
+          studentCount: test.studentCount || 0,
+          questionCount: test.questionCount || 0,
+          progress: test.progress || 0,
+          capacityBytes: test.capacityBytes || 0
+        },
+        images: imageRefs.map(ref => {
+          const f = fetched.get(ref.fileId);
+          return {
+            fileId: ref.fileId, kind: ref.kind,
+            path: proArchiveImagePath(ref.kind, ref.fileId, f.mimeType),
+            fileName: f.fileName, mimeType: f.mimeType, size: f.bytes.length
+          };
+        })
+      };
+      const encoder = new TextEncoder();
+      const entries = [
+        { name: 'manifest.json', data: encoder.encode(JSON.stringify(manifest, null, 2)) },
+        { name: 'state.json', data: encoder.encode(JSON.stringify(state)) }
+      ];
+      manifest.images.forEach(img => {
+        entries.push({ name: img.path, data: fetched.get(img.fileId).bytes });
+      });
+      onProgress('zip', imageRefs.length, imageRefs.length, 'zipを作成しています…');
+      const parts = proZipStoreParts(entries);
+      const totalBytes = parts.reduce((sum, p) => sum + p.length, 0);
+      const stamp = new Date();
+      const ymd = stamp.getFullYear() +
+        String(stamp.getMonth() + 1).padStart(2, '0') +
+        String(stamp.getDate()).padStart(2, '0');
+      return {
+        blob: (typeof Blob !== 'undefined') ? new Blob(parts, { type: 'application/zip' }) : null,
+        parts,
+        fileName: proSanitizeArchiveFileName(manifest.test.name) + '_アーカイブ_' + ymd + '.zip',
+        manifest,
+        imageCount: imageRefs.length,
+        totalBytes
+      };
+    }
+    // アーカイブzipを検証して中身を取り出す。不足・破損は例外。
+    async function proParseArchive(blob) {
+      const entries = await proReadZipEntries(blob);
+      const decoder = new TextDecoder('utf-8');
+      const manifestEntry = entries.get('manifest.json');
+      const stateEntry = entries.get('state.json');
+      if (!manifestEntry || !stateEntry) {
+        throw new Error('でじたる採点くんProのアーカイブではありません（manifest.json / state.json がありません）');
+      }
+      let manifest, state;
+      try {
+        manifest = JSON.parse(decoder.decode(await manifestEntry.extract()));
+        state = JSON.parse(decoder.decode(await stateEntry.extract()));
+      } catch (err) {
+        if (/壊れています|チェックサム/.test(String(err && err.message))) throw err;
+        throw new Error('アーカイブ内のJSONが壊れています');
+      }
+      if (!manifest || manifest.format !== PRO_ARCHIVE_FORMAT) {
+        throw new Error('でじたる採点くんProのアーカイブではありません');
+      }
+      const images = new Map(); // 旧fileId -> {bytes, mimeType, kind, fileName, path}
+      const missing = [];
+      for (const img of (manifest.images || [])) {
+        const entry = entries.get(img.path);
+        if (!entry) { missing.push(img.path); continue; }
+        images.set(img.fileId, {
+          bytes: await entry.extract(),
+          mimeType: img.mimeType || 'image/jpeg',
+          kind: img.kind === 'answers' ? 'answers' : 'model',
+          fileName: img.fileName || '',
+          path: img.path
+        });
+      }
+      if (missing.length > 0) {
+        throw new Error('アーカイブ内の画像が不足しています（' + missing.length + '枚）: ' + missing[0]);
+      }
+      // stateが参照するのにmanifestに無い画像も不足として扱う
+      const unlisted = proCollectArchiveImages(state).filter(ref => !images.has(ref.fileId));
+      if (unlisted.length > 0) {
+        throw new Error('アーカイブ内の画像が不足しています（' + unlisted.length + '枚）');
+      }
+      return { manifest, state, images };
+    }
+    // state内の旧fileIdを新しいfileIdへ張り替えたコピーを返す（元は変更しない）
+    function proRemapStateFileIds(state, idMap, newMeta) {
+      const copy = proJsonClone(state);
+      const map = (fid) => (fid && idMap[fid]) || null;
+      if (copy.s1) (copy.s1.pages || []).forEach(p => { p.fileId = map(p.fileId); });
+      if (copy.s2) {
+        const remapQ = (q) => { q.modelAnswerFileId = map(q.modelAnswerFileId); };
+        (copy.s2.questions || []).forEach(remapQ);
+        (copy.s2.metaBoxes || []).forEach(remapQ);
+        (copy.s2.studentsSummary || []).forEach(std => {
+          std.fullPageFileIds = (std.fullPageFileIds || []).map(map);
+        });
+      }
+      copy.meta = Object.assign({}, copy.meta || {}, newMeta || {});
+      return copy;
+    }
+    // アーカイブを新規テストとしてクラウドへ再登録する。
+    // 途中で失敗したら作成したテストを削除してから例外を投げる（中途半端な残骸を残さない）。
+    async function proRestoreArchive(parsed, opts) {
+      const onProgress = (opts && opts.onProgress) || (() => {});
+      const info = (parsed.manifest && parsed.manifest.test) || {};
+      const name = String(info.name || '復元テスト');
+      onProgress('create', 0, 1, 'テストを作成しています…');
+      const created = await proApi('createTest',
+        { name, class: info.class || '', subject: info.subject || '' }, { background: true });
+      const newTestId = created.test && created.test.id;
+      if (!newTestId) throw new Error('テスト作成に失敗しました');
+      try {
+        const imageList = Array.from(parsed.images.entries())
+          .map(([oldFileId, img]) => Object.assign({ oldFileId }, img));
+        const idMap = {};
+        let done = 0;
+        onProgress('images', 0, imageList.length, '画像をアップロードしています… 0/' + imageList.length + '枚');
+        const chunks = [];
+        for (let i = 0; i < imageList.length; i += PRO_UPLOAD_BATCH_SIZE) {
+          chunks.push(imageList.slice(i, i + PRO_UPLOAD_BATCH_SIZE));
+        }
+        await proMapLimit(chunks, 2, async (chunk) => {
+          const r = await proApi('uploadImages', {
+            testId: newTestId,
+            images: chunk.map(img => ({
+              kind: img.kind,
+              fileName: img.fileName || img.path.split('/').pop(),
+              mimeType: img.mimeType,
+              base64: proBytesToBase64(img.bytes)
+            }))
+          }, { background: true });
+          if (!Array.isArray(r.images) || r.images.length !== chunk.length) {
+            throw new Error('画像アップロードに失敗しました');
+          }
+          chunk.forEach((img, i) => {
+            const fid = r.images[i] && r.images[i].fileId;
+            if (!fid) throw new Error('画像アップロードに失敗しました');
+            idMap[img.oldFileId] = fid;
+          });
+          done += chunk.length;
+          onProgress('images', done, imageList.length,
+            '画像をアップロードしています… ' + done + '/' + imageList.length + '枚');
+        });
+        onProgress('state', imageList.length, imageList.length, '採点データを保存しています…');
+        const newState = proRemapStateFileIds(parsed.state, idMap, {
+          id: newTestId, testId: newTestId,
+          name, class: info.class || '', className: info.class || '',
+          subject: info.subject || ''
+        });
+        await proApi('saveState', {
+          testId: newTestId, state: newState,
+          meta: { name, class: info.class || '', subject: info.subject || '' }
+        }, { background: true });
+        return { testId: newTestId, test: created.test, imageCount: imageList.length, idMap };
+      } catch (err) {
+        let cleanupNote = '';
+        try {
+          await proApi('deleteTest', { testId: newTestId }, { background: true });
+        } catch (cleanupErr) {
+          cleanupNote = '（作成したテスト ' + newTestId + ' の削除にも失敗しました。一覧から手動で削除してください）';
+        }
+        throw new Error('復元に失敗しました: ' + (err && err.message || err) + cleanupNote);
+      }
     }
 
     // --- 認証UI（サインインモーダル／サインアウト／パスワード変更モーダル） ---
@@ -2457,7 +2878,7 @@
           studentCount: t.studentCount || 0, questionCount: t.questionCount || 0,
           progress: t.progress || 0, createdAt: t.createdAt, updatedAt: t.updatedAt,
           capacityBytes: t.capacityBytes || 0, ownerName: t.ownerName || '',
-          isOwner: !!t.isOwner, role: t.role || ''
+          isOwner: !!t.isOwner, role: t.role || '', canDelete: !!t.canDelete
         })));
         return proLastMetaList;
       } catch (err) {
@@ -2734,6 +3155,79 @@
       }
     }
 
+    // --- アーカイブ（zip退避→Drive削除）／復元 ---
+    // ダウンロード完了はブラウザから確認できないため、ダウンロード後に
+    // ユーザー確認を挟んでからDrive側を削除する（失敗・キャンセル時は消さない）。
+    async function archiveTestSession(test) {
+      if (!confirm(`【アーカイブ】\n「${test.name}」一式（採点データ＋模範・答案画像）をzipファイルでダウンロードし、Drive上から削除して容量を空けます。\n\n復元する時は「アーカイブから復元」でzipを選ぶと、新規テストとして戻り採点の続きができます。\n\nアーカイブを開始しますか？`)) {
+        return;
+      }
+      let archive;
+      try {
+        showLoading('アーカイブを作成中...', '採点データを取得しています…');
+        archive = await proBuildArchive(test, {
+          onProgress: (phase, done, total, msg) => showLoading('アーカイブを作成中...', msg)
+        });
+      } catch (err) {
+        hideLoading();
+        alert('アーカイブの作成に失敗しました。Drive上のデータはそのまま残っています。\n' + err.message);
+        return;
+      }
+      hideLoading();
+      const url = URL.createObjectURL(archive.blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = archive.fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      if (!confirm(`「${archive.fileName}」（${proFormatBytes(archive.totalBytes)}、画像${archive.imageCount}枚）のダウンロードが完了しましたか？\n\n「OK」= Drive上のフォルダを削除してアーカイブを完了する\n「キャンセル」= Drive上に残す（zipはバックアップとして使えます）`)) {
+        return;
+      }
+      try {
+        showLoading('アーカイブを完了中...', 'Drive上のフォルダを削除しています…');
+        await proApi('archiveTest', { testId: test.id });
+        await proClearPending(test.id); // ローカル退避も不要になる
+        hideLoading();
+        alert(`「${test.name}」をアーカイブしました。zipファイルは大切に保管してください。`);
+        renderPortalTests();
+      } catch (err) {
+        hideLoading();
+        alert('Drive側の削除に失敗しました。zipはダウンロード済みです。時間をおいて再度アーカイブしてください。\n' + err.message);
+      }
+    }
+
+    async function restoreArchiveFile(file) {
+      let parsed;
+      try {
+        showLoading('アーカイブを確認中...', 'zipの中身を検証しています…');
+        parsed = await proParseArchive(file);
+      } catch (err) {
+        hideLoading();
+        alert('復元できません: ' + err.message);
+        return;
+      }
+      hideLoading();
+      const info = parsed.manifest.test || {};
+      if (!confirm(`【アーカイブから復元】\n「${info.name || '名称未設定'}」（${info.class || ''} ${info.subject || ''}、生徒${info.studentCount || 0}名・設問${info.questionCount || 0}問・進捗${info.progress || 0}%、画像${parsed.images.size}枚）を新規テストとしてクラウドへ再登録します。\n\n復元を開始しますか？`)) {
+        return;
+      }
+      try {
+        showLoading('アーカイブを復元中...', 'テストを作成しています…');
+        const restored = await proRestoreArchive(parsed, {
+          onProgress: (phase, done, total, msg) => showLoading('アーカイブを復元中...', msg)
+        });
+        hideLoading();
+        alert(`「${info.name || '名称未設定'}」を復元しました（画像${restored.imageCount}枚）。テスト一覧から開いて採点の続きができます。`);
+        renderPortalTests();
+      } catch (err) {
+        hideLoading();
+        alert(err.message);
+        renderPortalTests();
+      }
+    }
+
     // --- ポータル画面 DOM要素 ＆ 編集管理変数 ---
     const viewPortal = document.getElementById('view-portal');
     const portalEmptyState = document.getElementById('portal-empty-state');
@@ -2841,6 +3335,11 @@
                 <button type="button" class="btn-edit-test text-slate-400 hover:text-indigo-300 p-1 transition" title="テスト情報を編集">
                   <i class="fa-solid fa-pen text-xs"></i>
                 </button>
+                ${test.canDelete !== false ? `
+                <!-- アーカイブボタン（作成者・管理者のみ） -->
+                <button type="button" class="btn-archive-test text-slate-500 hover:text-amber-300 p-1 transition ml-1" title="zipに退避してDriveから削除（アーカイブ）">
+                  <i class="fa-solid fa-box-archive text-xs"></i>
+                </button>` : ''}
                 <!-- 削除ボタン -->
                 <button type="button" class="btn-delete-test text-slate-500 hover:text-rose-400 p-1 transition ml-1" title="このテストを削除">
                   <i class="fa-solid fa-trash-can text-xs"></i>
@@ -2898,6 +3397,15 @@
           deleteTestSession(test.id, test.name);
         });
 
+        // アーカイブボタン
+        const btnArchive = card.querySelector('.btn-archive-test');
+        if (btnArchive) {
+          btnArchive.addEventListener('click', (e) => {
+            e.stopPropagation();
+            archiveTestSession(test);
+          });
+        }
+
         portalTestGrid.appendChild(card);
       });
     }
@@ -2911,6 +3419,17 @@
         document.querySelector('#create-test-form button[type="submit"] span').textContent = '作成して枠設定へ';
         createTestModal.classList.remove('hidden');
         document.getElementById('new-test-name').focus();
+      });
+    }
+
+    const btnRestoreArchive = document.getElementById('btn-restore-archive');
+    const archiveRestoreInput = document.getElementById('archive-restore-input');
+    if (btnRestoreArchive && archiveRestoreInput) {
+      btnRestoreArchive.addEventListener('click', () => archiveRestoreInput.click());
+      archiveRestoreInput.addEventListener('change', () => {
+        const file = archiveRestoreInput.files && archiveRestoreInput.files[0];
+        archiveRestoreInput.value = ''; // 同じファイルを再選択できるように
+        if (file) restoreArchiveFile(file);
       });
     }
 
@@ -7025,7 +7544,7 @@
   <div id="pro-manual-modal" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl">
       <div class="flex items-center justify-between px-5 py-3 border-b border-slate-800">
-        <h3 class="font-bold text-white text-sm"><i class="fa-solid fa-book-open mr-2 text-indigo-400"></i>でじたる採点くんPro マニュアル（Ver 1.0.4）</h3>
+        <h3 class="font-bold text-white text-sm"><i class="fa-solid fa-book-open mr-2 text-indigo-400"></i>でじたる採点くんPro マニュアル（Ver 1.1.0）</h3>
         <button type="button" id="btn-close-pro-manual" class="text-slate-400 hover:text-white px-2 py-1"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="overflow-y-auto px-5 py-4 text-xs leading-relaxed text-slate-300 space-y-3">
@@ -7040,8 +7559,9 @@
         <p>設問を選ぶと全生徒の答案がタイル表示されます。〇×・部分点を入力すると自動保存されます。単一答案の拡大表示では模範解答を左に並べて見比べられます。全体ずらし・拡縮調整、赤ペンスタンプも使えます。</p>
         <h4 class="font-bold text-white">5. 出力する</h4>
         <p>成績Excelと返却PDF（〇×・合計・スタンプ合成）をダウンロードできます。返却PDFは保存されず、生成のたびにダウンロードする方式です。</p>
-        <h4 class="font-bold text-white">6. テストの削除・容量管理</h4>
-        <p>テストの削除は作成者と管理者のみ可能です。削除するとDriveフォルダごと消えます。Driveの容量を圧迫する場合は、管理者が古いテストを適宜削除してください。</p>
+        <h4 class="font-bold text-white">6. テストの削除・容量管理・アーカイブ</h4>
+        <p>テストの削除は作成者と管理者のみ可能です。削除するとDriveフォルダごと消えます。データはDriveの「でじたる採点くんPro／テストデータ／（年度）／（考査名）_（作成者名）_（作成日）」フォルダに考査ごとに保存されます。</p>
+        <p>容量を空けたい時は、カードの箱アイコン（アーカイブ）でテスト一式をzipファイルとしてPCへ退避してからDrive上から削除できます。ダウンロード完了の確認で「キャンセル」を選ぶとDrive上には残ります。戻す時はテスト一覧の「アーカイブから復元」でzipを選ぶと、新規テストとして再登録され採点の続きができます。</p>
         <h4 class="font-bold text-white">7. 画像の画質・読み込み・保存中について</h4>
         <p>上部の「画質」で、新規に読み込む模範・答案画像の画質を選べます（高画質／標準／軽量。選択はユーザーごとに記憶され、読込済みの画像は変わりません）。標準は容量・読み込み時間が約4割減り、通常の採点には十分な鮮明さです。テストを開く時は最初の設問の画像を先に表示し、残りは裏で読み込むため、左上に「画像読み込み中…残り○枚」と出ている間も採点できます。</p>
         <p>保存表示が「クラウド保存中…（閉じないでください）」の間はタブを閉じないでください。万一閉じてしまっても、未保存の作業はこのPCに退避されており、次回同じテストを開いた時に復元するか確認が出ます。</p>
