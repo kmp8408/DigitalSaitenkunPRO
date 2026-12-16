@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>でじたる採点くんPro Ver 1.0.3</title>
+  <title>でじたる採点くんPro Ver 1.0.4</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
@@ -111,7 +111,7 @@
         <i class="fa-solid fa-pen-ruler text-xs"></i>
       </div>
       <span class="font-bold text-sm tracking-wide text-white">でじたる採点くんPro</span>
-      <span class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-mono">Ver 1.0.3</span>
+      <span class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded font-mono">Ver 1.0.4</span>
       <span id="autosave-indicator" class="text-[10px] text-emerald-400 flex items-center space-x-1 ml-2">
         <i class="fa-solid fa-cloud-arrow-up"></i><span>クラウド保存済</span>
       </span>
@@ -1127,7 +1127,7 @@
     // 引っ越し時は PRO_CONFIG.GAS_URL だけ差し替える
     const PRO_CONFIG = {
       GAS_URL: 'https://script.google.com/macros/s/AKfycbxFY0WvTUPNEj1BRyPOXQs9Rk9HpCU54Gdzmh5S50pi1Go1jX3YaJUCFUYF9kKzaatqmA/exec',
-      APP_VERSION: '1.0.3'
+      APP_VERSION: '1.0.4'
     };
     // テスト一覧は前回分を即表示し、裏で最新化する（体感速度対策）
     let proLastMetaList = (() => {
@@ -1938,6 +1938,190 @@
       }
       return proFillImagesLazy(testId, data, opts);
     }
+
+
+    // --- 認証（サインイン／セッション復元／パスワード変更） ---
+    // ※ v1.0.3で認証UI一式が欠落しサインイン不能になったため v1.0.4 で復旧。
+    //    再発防止に中核ロジックはここ（pro_module）に置きテスト対象にする。
+    const PRO_AUTH_USER_KEY = 'pro_auth_user';
+    const PRO_AUTH_PW_KEY = 'pro_auth_password';
+    async function proSignIn(userId, password) {
+      // proApi は authState の userId/password を送るため先に仮セットする
+      authState.currentUser = { userId: userId };
+      authState.password = password;
+      try {
+        const res = await proApi('signIn', {});
+        if (!res.user || !res.user.userId) throw new Error('サインインに失敗しました。');
+        authState.currentUser = res.user;
+        authState.password = password;
+        return res.user;
+      } catch (err) {
+        authState.currentUser = null;
+        authState.password = null;
+        throw err;
+      }
+    }
+    function proSaveSession(storage) {
+      try {
+        if (!storage || !authState.currentUser) return;
+        storage.setItem(PRO_AUTH_USER_KEY, JSON.stringify(authState.currentUser));
+        storage.setItem(PRO_AUTH_PW_KEY, authState.password || '');
+      } catch (e) {}
+    }
+    function proRestoreSession(storage) {
+      try {
+        if (!storage) return null;
+        const saved = storage.getItem(PRO_AUTH_USER_KEY);
+        const pw = storage.getItem(PRO_AUTH_PW_KEY);
+        if (!saved || !pw) return null;
+        const user = JSON.parse(saved);
+        if (!user || !user.userId) return null;
+        authState.currentUser = user;
+        authState.password = pw;
+        return user;
+      } catch (e) { return null; }
+    }
+    function proClearSession(storage) {
+      try {
+        if (storage) {
+          storage.removeItem(PRO_AUTH_USER_KEY);
+          storage.removeItem(PRO_AUTH_PW_KEY);
+        }
+      } catch (e) {}
+      authState.currentUser = null;
+      authState.password = null;
+    }
+    async function proChangePassword(newPassword) {
+      // GASは現在のパスワード必須。proApi が authState.password を付けて送る
+      const res = await proApi('changePassword', { newPassword: newPassword });
+      authState.password = newPassword;
+      return res;
+    }
+
+    // --- 認証UI（サインインモーダル／サインアウト／パスワード変更モーダル） ---
+    const signinModal = document.getElementById('signin-modal');
+    const signinForm = document.getElementById('signin-form');
+    const signinError = document.getElementById('signin-error');
+    const currentUserDisplay = document.getElementById('current-user-display');
+    const btnSubmitSignin = document.getElementById('btn-submit-signin');
+
+    function showSigninError(msg) {
+      signinError.textContent = msg;
+      signinError.classList.remove('hidden');
+    }
+    function proOnSignedIn(user) {
+      currentUserDisplay.textContent = user.name + ' (' + user.userId + ')';
+      signinModal.classList.add('hidden');
+      if (typeof proSyncQualitySelects === 'function') proSyncQualitySelects();
+      showPortal();
+    }
+
+    signinForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      signinError.classList.add('hidden');
+      const userId = document.getElementById('signin-userid').value.trim();
+      const password = document.getElementById('signin-password').value;
+      btnSubmitSignin.disabled = true;
+      btnSubmitSignin.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i><span>ID確認中...</span>';
+      try {
+        const user = await proSignIn(userId, password);
+        proSaveSession(sessionStorage);
+        signinForm.reset();
+        proOnSignedIn(user);
+      } catch (err) {
+        console.error('サインインエラー:', err);
+        showSigninError(err.message || 'サインインに失敗しました。');
+      } finally {
+        btnSubmitSignin.disabled = false;
+        btnSubmitSignin.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i><span>サインインして開始</span>';
+      }
+    });
+
+    document.getElementById('btn-sign-out').addEventListener('click', async () => {
+      if (!confirm('サインアウトしますか？')) return;
+      if (proCloudDirty || proCloudSyncing || proCloudSyncTimer) {
+        const flushed = await proFlushCloudSync();
+        if (!flushed && !confirm('クラウド保存に失敗しています。このままサインアウトしますか？（未保存の変更はこのPCに退避され、次回開いた時に復元を提案します）')) {
+          return;
+        }
+      }
+      proClearSession(sessionStorage);
+      currentUserDisplay.textContent = '未サインイン';
+      signinModal.classList.remove('hidden');
+      document.getElementById('signin-userid').focus();
+    });
+
+    function checkAuthSession() {
+      const user = proRestoreSession(sessionStorage);
+      if (user) {
+        proOnSignedIn(user);
+        return;
+      }
+      currentUserDisplay.textContent = '未サインイン';
+      signinModal.classList.remove('hidden');
+    }
+
+    // --- パスワード変更モーダル制御 ---
+    const changePwModal = document.getElementById('change-pw-modal');
+    const changePwForm = document.getElementById('change-pw-form');
+    const changePwError = document.getElementById('change-pw-error');
+    const btnSubmitChangePw = document.getElementById('btn-submit-change-pw');
+    const btnUserProfile = document.getElementById('btn-user-profile');
+
+    if (btnUserProfile) {
+      btnUserProfile.addEventListener('click', () => {
+        if (!authState.currentUser) {
+          alert('サインイン情報が見つかりません。一度再サインインしてください。');
+          return;
+        }
+        changePwForm.reset();
+        changePwError.classList.add('hidden');
+        changePwModal.classList.remove('hidden');
+        document.getElementById('new-password-input').focus();
+      });
+    }
+
+    function closeChangePwModal() {
+      changePwModal.classList.add('hidden');
+      changePwForm.reset();
+    }
+
+    changePwForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      changePwError.classList.add('hidden');
+      if (!authState.currentUser || !authState.currentUser.userId) {
+        changePwError.textContent = 'サインイン状態が無効です。一度再サインインしてください。';
+        changePwError.classList.remove('hidden');
+        return;
+      }
+      const newPw = document.getElementById('new-password-input').value;
+      const confirmPw = document.getElementById('confirm-password-input').value;
+      if (newPw !== confirmPw) {
+        changePwError.textContent = 'パスワードが一致しません。もう一度ご確認ください。';
+        changePwError.classList.remove('hidden');
+        return;
+      }
+      if (newPw.length < 3) {
+        changePwError.textContent = 'パスワードは3文字以上で設定してください。';
+        changePwError.classList.remove('hidden');
+        return;
+      }
+      btnSubmitChangePw.disabled = true;
+      btnSubmitChangePw.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i><span>更新中...</span>';
+      try {
+        await proChangePassword(newPw);
+        proSaveSession(sessionStorage);
+        alert('パスワードを正常に更新しました！次回から新しいパスワードでサインインしてください。');
+        closeChangePwModal();
+      } catch (err) {
+        console.error('パスワード変更通信エラー:', err);
+        changePwError.textContent = err.message || 'パスワードの変更に失敗しました。';
+        changePwError.classList.remove('hidden');
+      } finally {
+        btnSubmitChangePw.disabled = false;
+        btnSubmitChangePw.innerHTML = '<i class="fa-solid fa-check"></i><span>更新する</span>';
+      }
+    });
 
     // ================= 2. モード切替制御（簡易モード / 通常モード） =================
     let currentUiMode = localStorage.getItem('d_saiten_ui_mode') || 'simple';
@@ -6841,7 +7025,7 @@
   <div id="pro-manual-modal" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl">
       <div class="flex items-center justify-between px-5 py-3 border-b border-slate-800">
-        <h3 class="font-bold text-white text-sm"><i class="fa-solid fa-book-open mr-2 text-indigo-400"></i>でじたる採点くんPro マニュアル（Ver 1.0.3）</h3>
+        <h3 class="font-bold text-white text-sm"><i class="fa-solid fa-book-open mr-2 text-indigo-400"></i>でじたる採点くんPro マニュアル（Ver 1.0.4）</h3>
         <button type="button" id="btn-close-pro-manual" class="text-slate-400 hover:text-white px-2 py-1"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="overflow-y-auto px-5 py-4 text-xs leading-relaxed text-slate-300 space-y-3">
